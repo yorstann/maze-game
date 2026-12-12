@@ -9,12 +9,20 @@ export const MAP_PANEL_W = 264;   // right-hand panel that holds the minimap
 
 // One row per floor. The maze grows, the lantern light shrinks, and the
 // wraiths multiply and quicken: harder for a reason you can point at.
+// Each floor also wears its own colours — warm ember stone at the top,
+// root-green, echo-violet, drowned teal, and cold gold at the bottom —
+// so descending feels like going somewhere, not replaying a level.
 export const FLOORS = [
-  { name: 'Ember Steps',  cols: 15, rows: 11, wraiths: 1, light: 4.4, chaseRatio: 0.55, gated: false },
-  { name: 'Root Hollow',  cols: 17, rows: 12, wraiths: 2, light: 4.0, chaseRatio: 0.61, gated: true },
-  { name: 'Echo Halls',   cols: 19, rows: 13, wraiths: 2, light: 3.7, chaseRatio: 0.67, gated: true },
-  { name: 'The Drowned',  cols: 21, rows: 14, wraiths: 3, light: 3.4, chaseRatio: 0.73, gated: true },
-  { name: 'Last Lantern', cols: 23, rows: 15, wraiths: 4, light: 3.1, chaseRatio: 0.79, gated: true },
+  { name: 'Ember Steps',  cols: 15, rows: 11, wraiths: 1, light: 4.4, chaseRatio: 0.55, gated: false,
+    palette: { floorA: [74, 52, 44], floorB: [62, 42, 38], wall: [232, 164, 96], wallDark: [120, 74, 44], glow: '255, 176, 92' } },
+  { name: 'Root Hollow',  cols: 17, rows: 12, wraiths: 2, light: 4.0, chaseRatio: 0.61, gated: true,
+    palette: { floorA: [44, 62, 46], floorB: [36, 50, 38], wall: [150, 214, 140], wallDark: [62, 104, 62], glow: '168, 230, 150' } },
+  { name: 'Echo Halls',   cols: 19, rows: 13, wraiths: 2, light: 3.7, chaseRatio: 0.67, gated: true,
+    palette: { floorA: [58, 46, 99], floorB: [48, 38, 84], wall: [167, 139, 250], wallDark: [88, 70, 150], glow: '183, 160, 255' } },
+  { name: 'The Drowned',  cols: 21, rows: 14, wraiths: 3, light: 3.4, chaseRatio: 0.73, gated: true,
+    palette: { floorA: [34, 58, 74], floorB: [28, 48, 62], wall: [110, 200, 220], wallDark: [48, 102, 124], glow: '130, 216, 235' } },
+  { name: 'Last Lantern', cols: 23, rows: 15, wraiths: 4, light: 3.1, chaseRatio: 0.79, gated: true,
+    palette: { floorA: [66, 54, 34], floorB: [54, 44, 28], wall: [245, 197, 96], wallDark: [140, 106, 44], glow: '255, 214, 120' } },
 ];
 
 export const SHARDS_PER_FLOOR = 3;

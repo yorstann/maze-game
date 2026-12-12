@@ -7,8 +7,10 @@
 You are a small lantern wisp in a dark maze. Your light shows only a
 few tiles around you; the map in the corner fills in as you explore.
 Collect **3 ember shards** on each floor, then reach the golden
-**EXIT**. Five floors down — each bigger, darker, and haunted by more
-wraiths than the last.
+**EXIT**. Five floors down — each bigger, darker, wearing its own
+colours (ember stone, root-green, echo-violet, drowned teal, cold
+gold), and haunted by more wraiths than the last. The side panel
+always shows the map, your goal, and what every icon means.
 
 ## How it plays
 
@@ -43,8 +45,9 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 ```
 
 Screenshots are frozen seeded poses of the real game
-(`game/src/shots.js`, test hook only): `?shot=title|play|gate|victory&seed=7`,
-listed in `shots.json`.
+(`game/src/shots.js`, test hook only): `?shot=play|gate|deep|victory&seed=7`,
+listed in `shots.json` — the hunt, the locked gate, the deepest
+floor, and the way out. Logic checks: `node tools/check.mjs`.
 
 ## Source layout
 
@@ -59,8 +62,8 @@ One clear job per file under `game/src/`:
 | `player.js` | the wisp's glide, bump, and clicked routes |
 | `wraiths.js` | patrol/hunt AI that only turns at tile centres |
 | `audio.js` | synthesized WebAudio chimes, thuds, warnings |
-| `render.js` | lantern fog, labelled gate/key/exit, HUD, cards |
-| `minimap.js` | the map that fills as you explore |
+| `render.js` | lantern fog, bevelled walls, labelled gate/key/exit, HUD, cards |
+| `minimap.js` | side panel: map that fills as you explore, goal, legend |
 | `shots.js` | test hook only: frozen screenshot poses |
 | `main.js` | state, input, loop, pickups, scoring |
 

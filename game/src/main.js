@@ -47,6 +47,13 @@ const g = {
   lightRadius: 4,
   toast: null,
   particles: [],
+  floaters: [],              // floating +score text over pickups
+  shake: 0,                  // screen shudder after a wraith bite
+  hurtT: 0,                  // red flash after a hit
+  danger: 0,                 // 0..1, how close the nearest hunter is
+  gateAnim: 1,               // 0..1, portcullis sliding up
+  fadeT: 0,                  // fade-in when a floor begins
+  emberT: 0,                 // timer for ambient embers off the lantern
   breakdown: null,
   totals: { shards: 0, fireflies: 0, floorBonus: 0, timeBonus: 0 },
   floorScore: { shards: 0, fireflies: 0 },
@@ -77,6 +84,11 @@ function burst(x, y, color, count = 16) {
   }
 }
 
+// Score you can see: +100 floats up from every pickup.
+function floater(x, y, text, color) {
+  g.floaters.push({ x, y: y - 0.4, text, color, life: 1.1 });
+}
+
 export function startFloor(index) {
   g.floorIndex = index;
   const spec = FLOORS[index];
@@ -94,6 +106,10 @@ export function startFloor(index) {
   g.floorStart = g.elapsed;
   g.floorScore = { shards: 0, fireflies: 0 };
   g.lightRadius = spec.light;
+  g.floaters = [];
+  g.danger = 0;
+  g.gateAnim = 1;
+  g.fadeT = 0.85; // the lantern fades up as the floor begins
   markExplored();
 }
 
@@ -143,6 +159,10 @@ function clearFloor() {
   if (g.floorIndex >= FLOORS.length - 1) {
     g.breakdown = { ...g.totals };
     g.screen = 'victory';
+    // Ember confetti over the open door.
+    for (const color of ['#ffc46b', '#ffe9a8', '#bef264', '#7dd3fc']) {
+      burst(g.player.x, g.player.y - 0.5, color, 26);
+    }
     sfx.victory();
     announce('Victory. Final score ' + g.score);
   } else {
@@ -163,6 +183,7 @@ function onEnterTile() {
       addScore(SCORE_SHARD, 'shards');
       g.floorScore.shards += SCORE_SHARD;
       burst(player.x, player.y, '#ffc46b', 22);
+      floater(player.x, player.y, '+' + SCORE_SHARD, '#ffd97a');
       sfx.shard();
       showToast(g.shardsHeld >= SHARDS_PER_FLOOR
         ? 'All shards lit — the EXIT is open!'
@@ -175,6 +196,7 @@ function onEnterTile() {
       addScore(SCORE_FIREFLY, 'fireflies');
       g.floorScore.fireflies += SCORE_FIREFLY;
       burst(player.x, player.y, '#bef264', 10);
+      floater(player.x, player.y, '+' + SCORE_FIREFLY, '#bef264');
       sfx.firefly();
     }
   }
@@ -182,7 +204,8 @@ function onEnterTile() {
     floor.key.taken = true;
     g.hasKey = true;
     addScore(SCORE_KEY, null);
-    burst(player.x, player.y, '#ddd0ff', 18);
+    burst(player.x, player.y, '#ffd97a', 18);
+    floater(player.x, player.y, '+' + SCORE_KEY + ' KEY', '#ffe9a8');
     sfx.key();
     showToast('Key taken — the gate will open.');
   }
@@ -190,6 +213,7 @@ function onEnterTile() {
     floor.oil.taken = true;
     g.oilT = OIL_SECONDS;
     burst(player.x, player.y, '#7dd3fc', 14);
+    floater(player.x, player.y, 'OIL +' + OIL_SECONDS + 's', '#bae6fd');
     sfx.oil();
     showToast('Lantern oil — wider light for ' + OIL_SECONDS + 's.');
   }
@@ -200,6 +224,7 @@ function onEnterTile() {
       for (let x = 0; x < floor.cols; x++) g.explored.add(cellKey(x, y));
     }
     burst(player.x, player.y, '#f8fafc', 14);
+    floater(player.x, player.y, 'MAP REVEALED', '#f1f5f9');
     sfx.scroll();
     showToast('Map scroll — the whole floor is revealed.');
   }
@@ -211,6 +236,8 @@ function onEnterTile() {
     if (beside) {
       gate.open = true;
       g.hasKey = false;
+      g.gateAnim = 0; // the portcullis rattles up into the lintel
+      burst(player.x, player.y, '#ddd0ff', 14);
       sfx.gate();
       showToast('The gate swings open.');
     }
@@ -230,7 +257,10 @@ function wraithTouch() {
     g.elapsed += HIT_TIME_PENALTY;
     g.invulnT = INVULN_SECONDS;
     g.route = [];
+    g.shake = 1;
+    g.hurtT = 1;
     burst(g.player.x, g.player.y, '#fb7185', 26);
+    floater(g.player.x, g.player.y, '+' + HIT_TIME_PENALTY + 's', '#fda4af');
     sfx.hit();
     if (g.hearts <= 0) {
       g.screen = 'gameOver';
@@ -251,11 +281,31 @@ function update(dt) {
   for (const p of g.particles) {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
-    p.vy += 1.6 * dt;
+    p.vy += (p.rise ? -0.55 : 1.6) * dt; // embers float up, sparks fall
     p.life -= dt;
   }
   g.particles = g.particles.filter((p) => p.life > 0);
+  for (const f of g.floaters) f.life -= dt * 0.85;
+  g.floaters = g.floaters.filter((f) => f.life > 0);
+  g.shake = Math.max(0, g.shake - dt * 2.4);
+  g.hurtT = Math.max(0, g.hurtT - dt * 1.7);
+  g.fadeT = Math.max(0, g.fadeT - dt * 1.5);
+  if (g.gateAnim < 1) g.gateAnim = Math.min(1, g.gateAnim + dt * 1.7);
   if (g.screen !== 'play') return;
+
+  // Ambient embers drift up off the lantern as you walk.
+  g.emberT -= dt;
+  if (g.emberT <= 0) {
+    g.emberT = 0.14;
+    g.particles.push({
+      x: g.player.px + (Math.random() - 0.5) * 0.4,
+      y: g.player.py - 0.25,
+      vx: (Math.random() - 0.5) * 0.25,
+      vy: -0.55 - Math.random() * 0.4,
+      life: 0.9 + Math.random() * 0.7,
+      color: '#ffcf8a', size: 1.4 + Math.random() * 1.6, rise: true,
+    });
+  }
 
   g.elapsed += dt;
   if (g.oilT > 0) g.oilT -= dt;
@@ -277,6 +327,17 @@ function update(dt) {
     if (g.screen !== 'play') return;
   }
   updateWraiths(g.wraiths, g.floor, g.player, dt, wraithRng);
+  // Danger level drives the red vignette: the nearer the hunter, the
+  // harder the edges of the world pulse.
+  let nearestHunter = Infinity;
+  for (const w of g.wraiths) {
+    if (!w.hunting) continue;
+    nearestHunter = Math.min(nearestHunter,
+      Math.hypot(w.px - g.player.px, w.py - g.player.py));
+  }
+  const dangerTarget = nearestHunter === Infinity ? 0
+    : Math.max(0, Math.min(1, 1.15 - nearestHunter / (g.lightRadius + 1)));
+  g.danger += (dangerTarget - g.danger) * Math.min(1, dt * 5);
   // A hunting wraith close by makes the lantern shiver.
   g.warnT -= dt;
   const hunted = g.wraiths.some((w) => w.hunting
