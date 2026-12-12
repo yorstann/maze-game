@@ -10,8 +10,10 @@ export const MAP_PANEL_W = 264;   // right-hand panel that holds the minimap
 // One row per floor. The maze grows, the lantern light shrinks, and the
 // wraiths multiply and quicken: harder for a reason you can point at.
 // Each floor also wears its own colours — warm ember stone at the top,
-// root-green, echo-violet, drowned teal, and cold gold at the bottom —
-// so descending feels like going somewhere, not replaying a level.
+// root-green, echo-violet, drowned teal, and moon-silver indigo at the
+// bottom — so descending feels like going somewhere, not replaying a
+// level. The last floor is deliberately NOT gold: gold belongs to the
+// exit, the key, the shards, and the lantern, and they must pop.
 export const FLOORS = [
   { name: 'Ember Steps',  cols: 15, rows: 11, wraiths: 1, light: 4.4, chaseRatio: 0.55, gated: false,
     palette: { floorA: [74, 52, 44], floorB: [62, 42, 38], wall: [232, 164, 96], wallDark: [120, 74, 44], glow: '255, 176, 92' } },
@@ -22,7 +24,7 @@ export const FLOORS = [
   { name: 'The Drowned',  cols: 21, rows: 14, wraiths: 3, light: 3.4, chaseRatio: 0.73, gated: true,
     palette: { floorA: [34, 58, 74], floorB: [28, 48, 62], wall: [110, 200, 220], wallDark: [48, 102, 124], glow: '130, 216, 235' } },
   { name: 'Last Lantern', cols: 23, rows: 15, wraiths: 4, light: 3.1, chaseRatio: 0.79, gated: true,
-    palette: { floorA: [66, 54, 34], floorB: [54, 44, 28], wall: [245, 197, 96], wallDark: [140, 106, 44], glow: '255, 214, 120' } },
+    palette: { floorA: [54, 46, 78], floorB: [45, 38, 66], wall: [198, 204, 228], wallDark: [96, 100, 134], glow: '199, 206, 255' } },
 ];
 
 export const SHARDS_PER_FLOOR = 3;

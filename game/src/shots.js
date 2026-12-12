@@ -6,7 +6,7 @@
 // the hunt, the locked gate, the deepest floor, the way out.
 
 import { FLOORS } from './config.js';
-import { canStep } from './maze.js';
+import { canStep, hasWall } from './maze.js';
 import { cellKey, distanceField, findPath } from './pathfind.js';
 
 function revealAround(g, cx, cy, radius) {
@@ -52,6 +52,20 @@ function stageBurst(g, x, y, color, count, spread = 0.55) {
       color, size: 2 + ((i * 29) % 10) / 4,
     });
   }
+}
+
+// The ember trail along the real route in from the entrance, so the
+// frozen frame shows the light trail the game draws while walking.
+function stageTrail(g) {
+  // Walls only, lock ignored: on the deep floor the lantern really
+  // did come through the gate, key in hand.
+  const route = findPath(g.floor.cols, g.floor.rows,
+    (x, y, dir) => !hasWall(g.floor, x, y, dir),
+    g.floor.start.x, g.floor.start.y, g.player.x, g.player.y);
+  if (!route || route.length === 0) return;
+  // findPath returns cells, start excluded, goal included.
+  const cells = [{ x: g.floor.start.x, y: g.floor.start.y }, ...route];
+  g.player.trail = cells.slice(-12);
 }
 
 function takeFireflies(g, count) {
@@ -102,9 +116,10 @@ function posePlay(g, helpers) {
   g.hearts = 3;
   g.danger = 0.85;
   revealAround(g, staged.x, staged.y, g.lightRadius + 0.5);
+  stageTrail(g);
   stageBurst(g, staged.x, staged.y, '#ffc46b', 14);
-  g.floaters = [{ x: staged.x, y: staged.y - 0.7, text: '+100', color: '#ffd97a', life: 0.95 }];
-  helpers.showToast('A wraith is hunting you — run!', 99);
+  g.floaters = [{ x: staged.x + 0.58, y: staged.y - 0.55, text: '+100', color: '#ffd97a', life: 0.95 }];
+  helpers.showToast('A wraith is hunting you — run!', 99, 'wraith');
   g.screen = 'play';
 }
 
@@ -119,13 +134,37 @@ function poseGate(g, helpers) {
   const nearSide = distFromStart.has(cellKey(gate.ax, gate.ay))
     ? { x: gate.ax, y: gate.ay }
     : { x: gate.bx, y: gate.by };
-  placePlayer(g, nearSide.x, nearSide.y);
+  const farSide = nearSide.x === gate.ax && nearSide.y === gate.ay
+    ? { x: gate.bx, y: gate.by } : { x: gate.ax, y: gate.ay };
+  // Stand one step back from the bars, facing them: the whole gate
+  // reads as a gate, and the lantern does not bleed through it.
+  const away = { x: nearSide.x - farSide.x, y: nearSide.y - farSide.y };
+  let stand = nearSide;
+  for (const [dx, dy] of [[away.x, away.y], [away.y, away.x], [-away.y, -away.x]]) {
+    const cx = nearSide.x + dx;
+    const cy = nearSide.y + dy;
+    if (cx < 0 || cy < 0 || cx >= floor.cols || cy >= floor.rows) continue;
+    const dir = { dx, dy, wall: dx === 1 ? 2 : dx === -1 ? 8 : dy === 1 ? 4 : 1 };
+    if (canStep(floor, nearSide.x, nearSide.y, dir)
+        && !(cx === floor.exit.x && cy === floor.exit.y)) {
+      stand = { x: cx, y: cy };
+      break;
+    }
+  }
+  placePlayer(g, stand.x, stand.y);
+  g.player.facing = farSide.x >= stand.x ? 1 : -1;
   for (const [key, d] of distFromStart) {
     if (d <= 26) g.explored.add(key);
   }
-  revealAround(g, nearSide.x, nearSide.y, g.lightRadius + 0.5);
+  revealAround(g, stand.x, stand.y, g.lightRadius + 0.5);
+  revealAround(g, nearSide.x, nearSide.y, 1.6);
   if (floor.key) revealAround(g, floor.key.x, floor.key.y, 1.6);
   revealAround(g, floor.exit.x, floor.exit.y, 1.6);
+  // The guarded shard glints beyond the bars: what the gate protects.
+  for (const shard of floor.shards) {
+    if (shard.guarded) revealAround(g, shard.x, shard.y, 1.6);
+  }
+  stageTrail(g);
   for (const shard of floor.shards) if (!shard.guarded) shard.taken = true;
   g.shardsHeld = 2;
   g.hasKey = false;
@@ -136,12 +175,13 @@ function poseGate(g, helpers) {
   g.hearts = 3;
   g.danger = 0;
   g.wraiths = [];
-  helpers.showToast('The way is shut — find the key', 99);
+  helpers.showToast('The way is shut — find the key', 99, 'key');
   g.screen = 'play';
 }
 
-// DEPTH, deeper: Last Lantern — cold gold, oil burning wide, two
-// wraiths in the light and more eyes waiting in the dark.
+// DEPTH, deeper: Last Lantern — moon-silver walls so the gold exit,
+// key, shards, and lantern pop; oil burning wide, two wraiths in the
+// light and more eyes waiting in the dark.
 function poseDeep(g, helpers) {
   helpers.startFloor(FLOORS.length - 1); // Last Lantern
   const { floor } = g;
@@ -185,9 +225,12 @@ function poseDeep(g, helpers) {
   g.oilT = 9;
   g.lightRadius = floor.spec.light + 1.9;
   if (floor.oil) floor.oil.taken = true;
-  // Two hunters in the light; the rest are eyes in the dark.
+  // Two hunters in the light; the rest are eyes in the dark. Each
+  // wraith keeps its own wobble phase, so no two pose alike.
   placeWraith(g.wraiths[0], staged.near.wx, staged.near.wy, true);
   placeWraith(g.wraiths[1], staged.far.wx, staged.far.wy, true);
+  g.wraiths[0].wobble = 0.4;
+  g.wraiths[1].wobble = 2.9;
   const eyesSpots = [];
   for (let y = 0; y < floor.rows; y++) {
     for (let x = 0; x < floor.cols; x++) {
@@ -218,8 +261,9 @@ function poseDeep(g, helpers) {
   for (const [key, d] of journey) if (d <= 40) g.explored.add(key);
   revealAround(g, staged.x, staged.y, g.lightRadius + 0.5);
   revealAround(g, floor.exit.x, floor.exit.y, 1.8);
+  stageTrail(g);
   stageBurst(g, staged.x, staged.y, '#ffcf8a', 10, 0.4);
-  helpers.showToast('Last Lantern — the wraiths are everywhere', 99);
+  helpers.showToast('Last Lantern — the wraiths are everywhere', 99, 'wraith');
   g.screen = 'play';
 }
 
@@ -231,7 +275,9 @@ function poseVictory(g, helpers) {
   }
   placePlayer(g, g.floor.exit.x, g.floor.exit.y);
   g.shardsHeld = 3;
-  g.hearts = 3;
+  // Same run as the deep pose, minutes later: the heart lost on the
+  // way down is still lost. Winning does not quietly mend it.
+  g.hearts = 2;
   if (g.floor.gate) g.floor.gate.open = true; // you came through it
   if (g.floor.key) g.floor.key.taken = true;
   for (const shard of g.floor.shards) shard.taken = true;

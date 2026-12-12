@@ -3,10 +3,11 @@
 // reads at a glance, the HUD, and the title and end cards.
 //
 // Each floor wears its own palette (config.js): warm ember stone,
-// root-green, echo-violet, drowned teal, cold gold. Walls are bevelled
-// stone with a shadow pass and a lit edge; the lantern is a real little
-// lantern with a dancing flame; wraiths are tattered cloaks with
-// burning eyes. Small details, all drawn, no assets.
+// root-green, echo-violet, drowned teal, moon-silver indigo — gold is
+// reserved for the exit, key, shards, and lantern. Walls are joined
+// masonry with brick joints; the lantern is the star, big and haloed,
+// panicking when hunted; wraiths are tattered cloaks, each its own
+// colours. Small details, all drawn, no assets.
 
 import {
   DIRS, EYES_RANGE, HUD_H, MAP_PANEL_W, SHARDS_PER_FLOOR, VIEW_H, VIEW_W,
@@ -95,6 +96,7 @@ function sparkle(ctx, x, y, r, alpha) {
 }
 
 function glowDot(ctx, x, y, r, rgb, alpha) {
+  if (!Number.isFinite(x + y + r) || r <= 0) return;
   const glow = ctx.createRadialGradient(x, y, 0, x, y, r);
   glow.addColorStop(0, 'rgba(' + rgb + ', ' + alpha + ')');
   glow.addColorStop(1, 'rgba(' + rgb + ', 0)');
@@ -231,6 +233,28 @@ export function drawScrollIcon(ctx, x, y, r, t = 0) {
   ctx.restore();
 }
 
+// A firefly: green-gold glow, beating wings. Worth points, so it is
+// named in the legend like everything else that matters.
+export function drawFireflyIcon(ctx, x, y, r, t = 0, phase = 0) {
+  const tw = 0.55 + 0.45 * Math.sin(t * 4 + phase);
+  glowDot(ctx, x, y, r * 1.15, '190, 242, 150', 0.55 * tw);
+  ctx.strokeStyle = 'rgba(220, 252, 200, ' + (0.65 * tw).toFixed(3) + ')';
+  ctx.lineWidth = Math.max(1.2, r * 0.09);
+  ctx.lineCap = 'round';
+  const flap = Math.sin(t * 16 + phase) * r * 0.18;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + side * r * 0.5, y - r * 0.38 - flap,
+      x + side * r * 0.72, y - r * 0.08);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(230, 255, 190, ' + tw.toFixed(3) + ')';
+  ctx.beginPath();
+  ctx.arc(x, y, Math.max(2.2, r * 0.26), 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function drawExit(ctx, g, view) {
   const { floor } = g;
   const x = px(view, floor.exit.x);
@@ -303,12 +327,11 @@ function drawExit(ctx, g, view) {
   ctx.lineTo(x + tile * 0.28, y + tile * 0.42);
   ctx.closePath();
   ctx.fill();
-  label(ctx, 'EXIT', x, y - tile * 0.86, '#ffe9a8');
-  // On the bottom row the status pill stacks above instead of
-  // sliding under the toast.
-  const statusY = floor.exit.y >= floor.rows - 1 ? y - tile * 1.32 : y + tile * 0.82;
-  label(ctx, ready ? 'OPEN — GO!' : g.shardsHeld + '/' + SHARDS_PER_FLOOR + ' SHARDS',
-    x, statusY, ready ? '#ffe9a8' : DIM);
+  // One pill, always in the same place above the arch, always in the
+  // same order: EXIT first, then what it still needs.
+  label(ctx, ready ? 'EXIT OPEN — GO!'
+    : 'EXIT · ' + g.shardsHeld + '/' + SHARDS_PER_FLOOR + ' SHARDS',
+  x, y - tile * 0.92, ready ? '#ffe9a8' : DIM);
 }
 
 function drawGate(ctx, g, view, brightness) {
@@ -324,16 +347,28 @@ function drawGate(ctx, g, view, brightness) {
   ctx.save();
   ctx.translate(mx, my);
   if (!vertical) ctx.rotate(Math.PI / 2);
-  const w = tile * 0.5;
-  const h = tile * 1.06;
+  // The gate fills the whole passage: stone frame wall to wall, a
+  // dark iron sheet behind the bars so no light bleeds through it.
+  const w = tile * 0.78;
+  const h = tile * 1.02;
   const lift = openT * h * 0.92; // bars slide up into the lintel
-  // Stone posts either side of the passage.
-  ctx.fillStyle = '#4a3a6e';
+  ctx.fillStyle = 'rgba(12, 9, 28, 0.92)';
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  // Stone posts either side of the passage, chunky enough to read
+  // as masonry the bars are set into.
+  const post = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+  post.addColorStop(0, '#3d2f5e');
+  post.addColorStop(0.5, '#5d4a8f');
+  post.addColorStop(1, '#3d2f5e');
+  ctx.fillStyle = post;
   for (const side of [-1, 1]) {
     ctx.beginPath();
-    ctx.roundRect(-w / 2 - tile * 0.07, side * h / 2 - tile * 0.07,
-      w + tile * 0.14, tile * 0.14, 3);
+    ctx.roundRect(-w / 2 - tile * 0.09, side * h / 2 - tile * 0.1,
+      w + tile * 0.18, tile * 0.2, 3);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(221, 208, 255, 0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
   }
   ctx.save();
   ctx.beginPath();
@@ -349,16 +384,16 @@ function drawGate(ctx, g, view, brightness) {
     iron.addColorStop(0.5, '#c4b5fd');
     iron.addColorStop(1, '#4a3a6e');
     ctx.fillStyle = iron;
-    ctx.fillRect(bx - tile * 0.035, -h / 2, tile * 0.07, h * 0.92);
+    ctx.fillRect(bx - tile * 0.052, -h / 2, tile * 0.104, h * 0.92);
     ctx.beginPath();
-    ctx.moveTo(bx - tile * 0.05, h * 0.42);
-    ctx.lineTo(bx + tile * 0.05, h * 0.42);
-    ctx.lineTo(bx, h * 0.56);
+    ctx.moveTo(bx - tile * 0.07, h * 0.42);
+    ctx.lineTo(bx + tile * 0.07, h * 0.42);
+    ctx.lineTo(bx, h * 0.58);
     ctx.closePath();
     ctx.fill();
   }
   ctx.fillStyle = '#6d5aa8';
-  for (const by of [-h * 0.3, h * 0.18]) ctx.fillRect(-w / 2, by, w, tile * 0.09);
+  for (const by of [-h * 0.32, h * 0.16]) ctx.fillRect(-w / 2, by, w, tile * 0.12);
   // Chains running up from the bands.
   ctx.strokeStyle = 'rgba(221, 208, 255, 0.75)';
   ctx.lineWidth = Math.max(1.6, tile * 0.04);
@@ -373,49 +408,58 @@ function drawGate(ctx, g, view, brightness) {
   ctx.restore();
   if (!gate.open) {
     // A big golden padlock: nobody mistakes this for an open door.
-    glowDot(ctx, 0, tile * 0.02, tile * 0.55, '245, 197, 96', 0.4);
+    glowDot(ctx, 0, tile * 0.02, tile * 0.62, '245, 197, 96', 0.45);
     ctx.strokeStyle = '#e9e2ff';
-    ctx.lineWidth = Math.max(2.4, tile * 0.08);
+    ctx.lineWidth = Math.max(3, tile * 0.1);
     ctx.beginPath();
-    ctx.arc(0, -tile * 0.1, tile * 0.15, Math.PI, 0);
+    ctx.arc(0, -tile * 0.13, tile * 0.18, Math.PI, 0);
     ctx.stroke();
-    const lockBody = ctx.createLinearGradient(0, -tile * 0.12, 0, tile * 0.24);
+    const lockBody = ctx.createLinearGradient(0, -tile * 0.15, 0, tile * 0.3);
     lockBody.addColorStop(0, '#ffe9a8');
     lockBody.addColorStop(1, '#d99a2b');
     ctx.fillStyle = lockBody;
     ctx.beginPath();
-    ctx.roundRect(-tile * 0.19, -tile * 0.12, tile * 0.38, tile * 0.36, 4);
+    ctx.roundRect(-tile * 0.23, -tile * 0.15, tile * 0.46, tile * 0.44, 5);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(122, 82, 20, 0.8)';
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = 'rgba(122, 82, 20, 0.85)';
+    ctx.lineWidth = 1.6;
     ctx.stroke();
     ctx.fillStyle = '#4a2c14';
     ctx.beginPath();
-    ctx.arc(0, tile * 0.03, tile * 0.055, 0, Math.PI * 2);
+    ctx.arc(0, tile * 0.04, tile * 0.068, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillRect(-tile * 0.025, tile * 0.03, tile * 0.05, tile * 0.11);
+    ctx.fillRect(-tile * 0.03, tile * 0.04, tile * 0.06, tile * 0.14);
   }
   ctx.restore();
   if (!gate.open) label(ctx, 'LOCKED GATE', mx, my - tile * 0.88, '#ddd0ff');
 }
 
 // The wisp is a little lantern: glass belly, dancing flame, brass cap
-// and handle, and a brave small face in the glass.
-export function drawLantern(ctx, x, y, tile, t, facing = 1, lean = 0) {
+// and handle, and a brave small face in the glass. It is the star of
+// every frame — half again as big as the pickups, wrapped in a
+// white-warm halo no item shares, and it panics when hunted.
+export function drawLantern(ctx, x, y, tile, t, facing = 1, lean = 0, mood = 'calm') {
   const bob = Math.sin(t * 2.6) * tile * 0.045;
   const cy = y + bob;
   const flicker = 1 + Math.sin(t * 11) * 0.03 + Math.sin(t * 23 + 1.7) * 0.02;
-  glowDot(ctx, x, cy, tile * 1.35 * flicker, '255, 200, 110', 0.75);
+  // White-warm halo: brighter and paler than any shard, key, or exit.
+  glowDot(ctx, x, cy, tile * 2.0 * flicker, '255, 238, 196', 0.5);
+  glowDot(ctx, x, cy, tile * 1.15 * flicker, '255, 252, 238', 0.85);
+  ctx.strokeStyle = 'rgba(255, 248, 225, 0.4)';
+  ctx.lineWidth = Math.max(1.6, tile * 0.035);
+  ctx.beginPath();
+  ctx.arc(x, cy, tile * 0.78 * flicker, 0, Math.PI * 2);
+  ctx.stroke();
   // Soft shadow on the floor tiles.
   ctx.fillStyle = 'rgba(6, 4, 16, 0.45)';
   ctx.beginPath();
-  ctx.ellipse(x, y + tile * 0.42, tile * 0.3, tile * 0.1, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + tile * 0.52, tile * 0.38, tile * 0.11, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.save();
   ctx.translate(x, cy);
   ctx.rotate(lean);
-  const bw = tile * 0.3;   // half width of the glass
-  const bh = tile * 0.34;  // half height of the glass
+  const bw = tile * 0.43;  // half width of the glass
+  const bh = tile * 0.47;  // half height of the glass
   // Handle ring and cap.
   ctx.strokeStyle = '#8a5a2b';
   ctx.lineWidth = Math.max(2, tile * 0.05);
@@ -486,27 +530,66 @@ export function drawLantern(ctx, x, y, tile, t, facing = 1, lean = 0) {
   ctx.beginPath();
   ctx.roundRect(-bw * 0.85, bh - tile * 0.02, bw * 1.7, tile * 0.11, 3);
   ctx.fill();
-  // A brave small face in the glass.
-  ctx.fillStyle = '#4a2c14';
-  for (const side of [-1, 1]) {
+  // A brave small face in the glass — wide-eyed and open-mouthed
+  // when a wraith is hunting, so the danger reads on the hero too.
+  const fx = facing * bw * 0.16;
+  if (mood === 'panic') {
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = '#fff8e1';
+      ctx.beginPath();
+      ctx.ellipse(fx + side * bw * 0.4, -bh * 0.18, bw * 0.21, bh * 0.24, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#4a2c14';
+      ctx.beginPath();
+      ctx.ellipse(fx + side * bw * 0.4 - facing * bw * 0.07, -bh * 0.22,
+        bw * 0.09, bh * 0.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Brows shot up.
+      ctx.strokeStyle = '#4a2c14';
+      ctx.lineWidth = Math.max(1.6, tile * 0.04);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(fx + side * bw * 0.4, -bh * 0.42, bw * 0.2, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#7c3f16';
     ctx.beginPath();
-    ctx.ellipse(facing * tile * 0.045 + side * tile * 0.115, -tile * 0.05,
-      tile * 0.04, tile * 0.058, 0, 0, Math.PI * 2);
+    ctx.ellipse(fx, bh * 0.34, bw * 0.16, bh * 0.2, 0, 0, Math.PI * 2);
     ctx.fill();
-  }
-  ctx.strokeStyle = '#4a2c14';
-  ctx.lineWidth = Math.max(1.4, tile * 0.034);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.arc(facing * tile * 0.045, tile * 0.045, tile * 0.075, 0.2 * Math.PI, 0.8 * Math.PI);
-  ctx.stroke();
-  // Rosy cheeks.
-  ctx.fillStyle = 'rgba(255, 130, 90, 0.5)';
-  for (const side of [-1, 1]) {
+    // A sweat drop flying off.
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.9)';
     ctx.beginPath();
-    ctx.ellipse(facing * tile * 0.045 + side * tile * 0.19, tile * 0.05,
-      tile * 0.055, tile * 0.035, 0, 0, Math.PI * 2);
+    ctx.moveTo(-facing * bw * 1.05, -bh * 0.72);
+    ctx.quadraticCurveTo(-facing * bw * 1.28, -bh * 0.34, -facing * bw * 1.02, -bh * 0.3);
+    ctx.quadraticCurveTo(-facing * bw * 0.8, -bh * 0.36, -facing * bw * 1.05, -bh * 0.72);
     ctx.fill();
+  } else {
+    ctx.fillStyle = '#4a2c14';
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(fx + side * bw * 0.4, -bh * 0.16,
+        bw * 0.14, bh * 0.18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.beginPath();
+      ctx.arc(fx + side * bw * 0.4 + bw * 0.05, -bh * 0.23, bw * 0.05, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#4a2c14';
+    }
+    ctx.strokeStyle = '#4a2c14';
+    ctx.lineWidth = Math.max(1.6, tile * 0.042);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(fx, bh * 0.14, bw * 0.27, 0.2 * Math.PI, 0.8 * Math.PI);
+    ctx.stroke();
+    // Rosy cheeks.
+    ctx.fillStyle = 'rgba(255, 130, 90, 0.5)';
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(fx + side * bw * 0.68, bh * 0.18,
+        bw * 0.19, bh * 0.11, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   ctx.restore();
 }
@@ -519,27 +602,43 @@ function drawWisp(ctx, g, view) {
   const bump = player.bumpT * tile * 0.1;
   const x = px(view, player.px) + player.bumpDx * bump;
   const y = py(view, player.py) + player.bumpDy * bump;
-  // Ember trail drifting behind.
+  // A ribbon of light behind the lantern, white-warm like its halo,
+  // so the eye can trace where the hero just ran.
   player.trail.forEach((p, i) => {
     const f = i / Math.max(1, player.trail.length);
-    ctx.fillStyle = 'rgba(255, 184, 77, ' + (f * 0.4).toFixed(3) + ')';
+    glowDot(ctx, px(view, p.x), py(view, p.y), tile * 0.42 * f,
+      '255, 240, 205', f * 0.4);
+    ctx.fillStyle = 'rgba(255, 248, 225, ' + (f * 0.65).toFixed(3) + ')';
     ctx.beginPath();
-    ctx.arc(px(view, p.x), py(view, p.y) - tile * 0.1 * (1 - f),
-      tile * 0.08 * f, 0, Math.PI * 2);
+    ctx.arc(px(view, p.x), py(view, p.y) - tile * 0.08 * (1 - f),
+      tile * 0.1 * f, 0, Math.PI * 2);
     ctx.fill();
   });
   const lean = (player.tx - player.px) * 0.14;
-  drawLantern(ctx, x, y, tile, g.animT, player.facing, lean);
+  const hunted = g.danger > 0.3 || g.wraiths.some((w) => w.hunting
+    && Math.hypot(w.px - player.px, w.py - player.py) <= g.lightRadius + 1);
+  drawLantern(ctx, x, y, tile, g.animT, player.facing, lean,
+    hunted ? 'panic' : 'calm');
   ctx.globalAlpha = 1;
 }
 
 // A wraith: tattered cloak, hollow hood, burning eyes. Hunting ones
-// lean in with claws out and a fanged grin.
-export function drawWraithFigure(ctx, x, y, tile, t, hunting, wobble = 0) {
-  const r = tile * 0.42;
+// lean in with claws out and a fanged grin. No two wraiths are
+// copy-paste: cloak colour, eye colour, size, hem, and tilt vary by
+// variant — and their glow stays dimmer than the lantern's halo.
+const WRAITH_LOOKS = [
+  { top: '#c93347', mid: '#7e1d30', eye: '#ff4d4d', eyeGlow: '255, 92, 92', scale: 1, spikes: 5 },
+  { top: '#8e3a6e', mid: '#55224a', eye: '#ffb84d', eyeGlow: '255, 184, 77', scale: 0.88, spikes: 4 },
+  { top: '#3a6e7e', mid: '#234552', eye: '#c4b5fd', eyeGlow: '183, 160, 255', scale: 1.08, spikes: 6 },
+  { top: '#a83e5c', mid: '#5e2440', eye: '#7dd3fc', eyeGlow: '125, 211, 252', scale: 0.94, spikes: 5 },
+];
+
+export function drawWraithFigure(ctx, x, y, tile, t, hunting, wobble = 0, variant = 0) {
+  const look = WRAITH_LOOKS[Math.abs(variant) % WRAITH_LOOKS.length];
+  const r = tile * 0.38 * look.scale;
   const cy = y + Math.sin(t * 2.2 + wobble) * tile * 0.05;
-  glowDot(ctx, x, cy, tile * 0.95, hunting ? '255, 70, 70' : '190, 80, 110',
-    hunting ? 0.5 : 0.34);
+  glowDot(ctx, x, cy, tile * 0.8, hunting ? '255, 70, 70' : '190, 80, 110',
+    hunting ? 0.3 : 0.2);
   // Shadow that does not quite touch the floor.
   ctx.fillStyle = 'rgba(6, 4, 16, 0.5)';
   ctx.beginPath();
@@ -547,18 +646,19 @@ export function drawWraithFigure(ctx, x, y, tile, t, hunting, wobble = 0) {
   ctx.fill();
   ctx.save();
   ctx.translate(x, cy);
-  if (hunting) ctx.rotate(Math.sin(t * 7 + wobble) * 0.05);
+  ctx.rotate((variant % 2 === 0 ? 1 : -1) * 0.045
+    + (hunting ? Math.sin(t * 7 + wobble) * 0.05 : 0));
   const cloak = ctx.createLinearGradient(0, -r * 1.25, 0, r * 1.3);
-  cloak.addColorStop(0, hunting ? '#d93a4a' : '#a83e5c');
-  cloak.addColorStop(0.55, hunting ? '#8e2132' : '#6e2a48');
-  cloak.addColorStop(1, 'rgba(38, 10, 26, 0.92)');
+  cloak.addColorStop(0, look.top);
+  cloak.addColorStop(0.55, look.mid);
+  cloak.addColorStop(1, 'rgba(30, 10, 30, 0.92)');
   ctx.fillStyle = cloak;
   ctx.beginPath();
   ctx.moveTo(-r * 0.92, r * 0.55);
   ctx.bezierCurveTo(-r * 1.05, -r * 0.5, -r * 0.55, -r * 1.28, 0, -r * 1.3);
   ctx.bezierCurveTo(r * 0.55, -r * 1.28, r * 1.05, -r * 0.5, r * 0.92, r * 0.55);
-  // Tattered hem: five spikes rippling like torn cloth.
-  const spikes = 5;
+  // Tattered hem: spikes rippling like torn cloth, count by variant.
+  const spikes = look.spikes;
   for (let i = 0; i < spikes; i++) {
     const fx = r * 0.92 - (i + 0.5) * (r * 1.84 / spikes);
     const dip = r * (1.05 + 0.28 * Math.sin(t * 5 + wobble + i * 1.7));
@@ -590,12 +690,12 @@ export function drawWraithFigure(ctx, x, y, tile, t, hunting, wobble = 0) {
   for (const side of [-1, 1]) {
     const ex = side * r * 0.3;
     const ey = -r * 0.52;
-    glowDot(ctx, ex, ey, r * 0.42, '255, 92, 92', 0.85);
-    ctx.fillStyle = '#ffd7d7';
+    glowDot(ctx, ex, ey, r * 0.36, look.eyeGlow, 0.7);
+    ctx.fillStyle = '#fff1f2';
     ctx.beginPath();
     ctx.ellipse(ex, ey, r * 0.13, r * 0.17, side * 0.25, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#ff4d4d';
+    ctx.fillStyle = look.eye;
     ctx.beginPath();
     ctx.ellipse(ex, ey + r * 0.02, r * 0.065, r * 0.1, side * 0.25, 0, Math.PI * 2);
     ctx.fill();
@@ -640,7 +740,7 @@ export function drawWraithFigure(ctx, x, y, tile, t, hunting, wobble = 0) {
   ctx.restore();
 }
 
-function drawWraith(ctx, g, view, wraith, mode) {
+function drawWraith(ctx, g, view, wraith, mode, variant = 0) {
   const tile = view.tile;
   const x = px(view, wraith.px);
   const y = py(view, wraith.py);
@@ -658,7 +758,7 @@ function drawWraith(ctx, g, view, wraith, mode) {
     }
     return;
   }
-  drawWraithFigure(ctx, x, y, tile, g.animT, wraith.hunting, wraith.wobble);
+  drawWraithFigure(ctx, x, y, tile, g.animT, wraith.hunting, wraith.wobble, variant);
 }
 
 function drawMaze(ctx, g, view) {
@@ -676,34 +776,34 @@ function drawMaze(ctx, g, view) {
     return smooth;
   };
 
-  // Floor tiles: inset stone slabs, shade varied by a fixed hash,
-  // the odd carved rune catching the light.
+  // Floor: one continuous stone surface, not a checkerboard of
+  // tiles. Adjacent shades are blended toward each other and the
+  // hash variation is gentle, so the grid all but disappears; the
+  // odd carved ring catches the light (a ring, never a diamond —
+  // diamonds mean shards).
   for (let y = 0; y < floor.rows; y++) {
     for (let x = 0; x < floor.cols; x++) {
       const b = brightness(x, y);
       if (b <= 0.02) continue;
-      const base = (x + y) % 2 === 0 ? pal.floorA : pal.floorB;
-      const shade = 0.88 + cellHash(x, y) * 0.24;
+      const own = (x + y) % 2 === 0 ? pal.floorA : pal.floorB;
+      const other = (x + y) % 2 === 0 ? pal.floorB : pal.floorA;
+      const base = mix(own, other, 0.34);
+      const shade = 0.94 + cellHash(x, y) * 0.12;
       const rgb = mix([16, 12, 34], base, Math.min(1, b * shade + 0.12));
       ctx.fillStyle = rgba(rgb, 1);
       const left = view.ox + x * tile;
       const top = view.oy + y * tile;
-      ctx.beginPath();
-      ctx.roundRect(left + 1, top + 1, tile - 2, tile - 2, Math.min(6, tile * 0.14));
-      ctx.fill();
-      if (b > 0.45 && cellHash(x * 3 + 1, y * 5 + 2) > 0.9) {
-        ctx.strokeStyle = 'rgba(' + pal.glow + ', ' + (0.22 * b).toFixed(3) + ')';
+      ctx.fillRect(left - 0.5, top - 0.5, tile + 1, tile + 1);
+      if (b > 0.5 && cellHash(x * 3 + 1, y * 5 + 2) > 0.93) {
+        ctx.strokeStyle = 'rgba(' + pal.glow + ', ' + (0.2 * b).toFixed(3) + ')';
         ctx.lineWidth = 1.4;
-        const cx = left + tile / 2;
-        const cy = top + tile / 2;
-        const rr = tile * 0.16;
         ctx.beginPath();
-        ctx.moveTo(cx, cy - rr);
-        ctx.lineTo(cx + rr * 0.7, cy);
-        ctx.lineTo(cx, cy + rr);
-        ctx.lineTo(cx - rr * 0.7, cy);
-        ctx.closePath();
+        ctx.arc(left + tile / 2, top + tile / 2, tile * 0.15, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.fillStyle = 'rgba(' + pal.glow + ', ' + (0.25 * b).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.arc(left + tile / 2, top + tile / 2, tile * 0.045, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
   }
@@ -731,33 +831,69 @@ function drawMaze(ctx, g, view) {
       }
     }
   }
-  ctx.lineCap = 'round';
-  const thick = Math.max(3, tile * 0.17);
+  // Masonry, not sticks: square-capped bands extended past every
+  // corner so runs join into one wall, a darker stone body, brick
+  // joints ticked along each run, and a thin lit arris on top.
+  ctx.lineCap = 'square';
+  const thick = Math.max(4, tile * 0.21);
+  const extend = (x1, y1, x2, y2, by) => {
+    const dx = Math.sign(x2 - x1);
+    const dy = Math.sign(y2 - y1);
+    return [x1 - dx * by, y1 - dy * by, x2 + dx * by, y2 + dy * by];
+  };
   for (const [x1, y1, x2, y2, b] of segments) {
+    const [ax, ay, bx, by] = extend(x1, y1, x2, y2, thick * 0.5);
     ctx.strokeStyle = 'rgba(5, 3, 14, ' + (0.55 * b).toFixed(3) + ')';
     ctx.lineWidth = thick;
     ctx.beginPath();
-    ctx.moveTo(x1, y1 + thick * 0.32);
-    ctx.lineTo(x2, y2 + thick * 0.32);
+    ctx.moveTo(ax, ay + thick * 0.34);
+    ctx.lineTo(bx, by + thick * 0.34);
     ctx.stroke();
   }
   for (const [x1, y1, x2, y2, b] of segments) {
-    ctx.strokeStyle = rgba(mix(pal.wallDark, pal.wall, Math.min(1, b)), 0.35 + b * 0.65);
+    const [ax, ay, bx, by] = extend(x1, y1, x2, y2, thick * 0.52);
+    ctx.strokeStyle = rgba(mix(pal.wallDark, pal.wall, 0.22 + Math.min(1, b) * 0.58),
+      0.4 + b * 0.6);
     ctx.lineWidth = thick;
     ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
     ctx.stroke();
+  }
+  // Brick joints: short dark ticks across the band, offset per run
+  // by a fixed hash so the courses do not line up like graph paper.
+  for (const [x1, y1, x2, y2, b] of segments) {
+    if (b < 0.3) continue;
+    const horizontal = y1 === y2;
+    const joints = 3;
+    ctx.strokeStyle = 'rgba(10, 7, 24, ' + (0.4 * b).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(1.2, thick * 0.16);
+    for (let i = 1; i < joints; i++) {
+      const f = i / joints + (cellHash(Math.round(x1), Math.round(y1)) - 0.5) * 0.08;
+      const jx = x1 + (x2 - x1) * f;
+      const jy = y1 + (y2 - y1) * f;
+      ctx.beginPath();
+      if (horizontal) {
+        ctx.moveTo(jx, jy - thick * 0.42);
+        ctx.lineTo(jx, jy + thick * 0.42);
+      } else {
+        ctx.moveTo(jx - thick * 0.42, jy);
+        ctx.lineTo(jx + thick * 0.42, jy);
+      }
+      ctx.stroke();
+    }
   }
   for (const [x1, y1, x2, y2, b] of segments) {
     if (b < 0.4) continue;
-    ctx.strokeStyle = 'rgba(255, 244, 214, ' + (0.34 * b).toFixed(3) + ')';
-    ctx.lineWidth = Math.max(1.4, thick * 0.3);
+    const [ax, ay, bx, by] = extend(x1, y1, x2, y2, thick * 0.4);
+    ctx.strokeStyle = 'rgba(255, 244, 214, ' + (0.3 * b).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(1.4, thick * 0.26);
     ctx.beginPath();
-    ctx.moveTo(x1, y1 - thick * 0.26);
-    ctx.lineTo(x2, y2 - thick * 0.26);
+    ctx.moveTo(ax, ay - thick * 0.3);
+    ctx.lineTo(bx, by - thick * 0.3);
     ctx.stroke();
   }
+  ctx.lineCap = 'round';
   return brightness;
 }
 
@@ -769,23 +905,7 @@ function drawItems(ctx, g, view, brightness) {
     if (f.taken || !visible(f)) continue;
     const x = px(view, f.x) + Math.sin(g.animT * 1.7 + f.x * 2.1) * tile * 0.12;
     const y = py(view, f.y) + Math.cos(g.animT * 2.3 + f.y * 1.3) * tile * 0.1;
-    const tw = 0.55 + 0.45 * Math.sin(g.animT * 4 + f.x * 2.1 + f.y * 1.3);
-    glowDot(ctx, x, y, tile * 0.34, '190, 242, 150', 0.55 * tw);
-    ctx.fillStyle = 'rgba(230, 255, 190, ' + tw.toFixed(3) + ')';
-    ctx.beginPath();
-    ctx.arc(x, y, Math.max(2.2, tile * 0.07), 0, Math.PI * 2);
-    ctx.fill();
-    // Tiny wings, beating.
-    ctx.strokeStyle = 'rgba(220, 252, 200, ' + (0.6 * tw).toFixed(3) + ')';
-    ctx.lineWidth = 1.3;
-    const flap = Math.sin(g.animT * 16 + f.x) * tile * 0.05;
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.quadraticCurveTo(x + side * tile * 0.14, y - tile * 0.1 - flap,
-        x + side * tile * 0.2, y - tile * 0.02);
-      ctx.stroke();
-    }
+    drawFireflyIcon(ctx, x, y, tile * 0.3, g.animT, f.x * 2.1 + f.y * 1.3);
   }
   if (floor.oil && !floor.oil.taken && visible(floor.oil)) {
     const x = px(view, floor.oil.x);
@@ -835,10 +955,15 @@ function drawFloaters(ctx, g, view) {
   ctx.textBaseline = 'middle';
   for (const f of g.floaters || []) {
     ctx.globalAlpha = Math.max(0, Math.min(1, f.life));
-    ctx.fillStyle = f.color;
+    const fx = px(view, f.x);
+    const fy = py(view, f.y) - (1.1 - f.life) * view.tile * 0.9;
     ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
     ctx.shadowBlur = 6;
-    ctx.fillText(f.text, px(view, f.x), py(view, f.y) - (1.1 - f.life) * view.tile * 0.9);
+    ctx.strokeStyle = 'rgba(16, 11, 34, 0.9)';
+    ctx.lineWidth = 4;
+    ctx.strokeText(f.text, fx, fy);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, fx, fy);
   }
   ctx.restore();
 }
@@ -871,50 +996,66 @@ function drawHud(ctx, g) {
   ctx.stroke();
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  // Floor name with a five-pip descent tracker under it.
+  // The game's name and lantern, always on screen; the floor under it.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, 380, HUD_H);
+  ctx.clip();
+  drawLantern(ctx, 31, HUD_H / 2 + 2, 36, g.animT, 1, 0);
+  ctx.restore();
+  ctx.fillStyle = '#ffe9a8';
+  ctx.font = '700 19px Georgia, serif';
+  ctx.fillText('Lentera Labirin', 56, 17);
   ctx.fillStyle = INK;
-  ctx.font = '700 21px Georgia, serif';
-  ctx.fillText('Floor ' + (g.floorIndex + 1) + ' / 5 — ' + g.floor.spec.name, 20, 22);
+  ctx.font = '600 15.5px system-ui, sans-serif';
+  const floorText = 'Floor ' + (g.floorIndex + 1) + ' / 5 — ' + g.floor.spec.name;
+  ctx.fillText(floorText, 56, 41);
+  const pipsX = 56 + ctx.measureText(floorText).width + 18;
   for (let i = 0; i < 5; i++) {
-    const cx = 26 + i * 22;
-    const cy = HUD_H - 13;
-    if (i < g.floorIndex) diamond(ctx, cx, cy, 6, GOLD, null);
+    const cx = pipsX + i * 20;
+    const cy = 41;
+    if (i < g.floorIndex) diamond(ctx, cx, cy, 5.5, GOLD, null);
     else if (i === g.floorIndex) {
-      glowDot(ctx, cx, cy, 13, '255, 200, 110', 0.8);
-      diamond(ctx, cx, cy, 7, '#ffe9a8', '#fff6dd');
-    } else diamond(ctx, cx, cy, 6, 'rgba(245, 197, 96, 0.22)', null);
+      glowDot(ctx, cx, cy, 12, '255, 200, 110', 0.8);
+      diamond(ctx, cx, cy, 6.5, '#ffe9a8', '#fff6dd');
+    } else diamond(ctx, cx, cy, 5.5, 'rgba(245, 197, 96, 0.22)', null);
   }
 
-  let x = 372;
+  // Shards and hearts, each labelled — no bare fraction next to the
+  // hearts to be misread as lives remaining.
+  const groupLabel = (text, gx) => {
+    ctx.font = '700 10.5px system-ui, sans-serif';
+    ctx.fillStyle = DIM;
+    ctx.fillText(text, gx, 13);
+  };
+  let x = 404;
+  groupLabel('S H A R D S', x - 12);
   for (let i = 0; i < SHARDS_PER_FLOOR; i++) {
-    if (i < g.shardsHeld) drawShardIcon(ctx, x + i * 30, HUD_H / 2, 12, g.animT + i);
-    else diamond(ctx, x + i * 30, HUD_H / 2, 11, 'rgba(255, 196, 107, 0.16)',
+    if (i < g.shardsHeld) drawShardIcon(ctx, x + i * 30, 38, 12, g.animT + i);
+    else diamond(ctx, x + i * 30, 38, 11, 'rgba(255, 196, 107, 0.16)',
       'rgba(255, 196, 107, 0.45)');
   }
-  x += SHARDS_PER_FLOOR * 30 + 6;
-  ctx.font = '700 18px system-ui, sans-serif';
-  ctx.fillStyle = INK;
-  ctx.fillText(g.shardsHeld + ' / ' + SHARDS_PER_FLOOR, x, HUD_H / 2);
-  x += 56;
+  x += SHARDS_PER_FLOOR * 30 + 22;
+  groupLabel('H E A R T S', x - 11);
   const slots = Math.max(3, g.hearts);
   for (let i = 0; i < slots; i++) {
     const hx = x + i * 27;
     if (i < g.hearts) {
-      glowDot(ctx, hx, HUD_H / 2, 16, '251, 113, 133', 0.5);
-      const hg = ctx.createLinearGradient(hx, HUD_H / 2 - 11, hx, HUD_H / 2 + 11);
+      glowDot(ctx, hx, 38, 16, '251, 113, 133', 0.5);
+      const hg = ctx.createLinearGradient(hx, 27, hx, 49);
       hg.addColorStop(0, '#fda4af');
       hg.addColorStop(1, '#e11d48');
       ctx.fillStyle = hg;
-      heartPath(ctx, hx, HUD_H / 2, 11);
+      heartPath(ctx, hx, 38, 11);
       ctx.fill();
       ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
       ctx.beginPath();
-      ctx.ellipse(hx - 4, HUD_H / 2 - 5, 3, 2, -0.6, 0, Math.PI * 2);
+      ctx.ellipse(hx - 4, 33, 3, 2, -0.6, 0, Math.PI * 2);
       ctx.fill();
     } else {
       ctx.strokeStyle = 'rgba(251, 113, 133, 0.4)';
       ctx.lineWidth = 1.6;
-      heartPath(ctx, hx, HUD_H / 2, 11);
+      heartPath(ctx, hx, 38, 11);
       ctx.stroke();
     }
   }
@@ -965,21 +1106,29 @@ function drawToast(ctx, g) {
   ctx.save();
   ctx.globalAlpha = Math.min(1, g.toast.t);
   ctx.font = '600 23px Georgia, serif';
-  const w = ctx.measureText(g.toast.text).width + 52;
+  const w = ctx.measureText(g.toast.text).width + 88;
   const cx = (VIEW_W - MAP_PANEL_W - 32) / 2;
   const cy = VIEW_H - 32;
-  ctx.fillStyle = 'rgba(16, 11, 34, 0.88)';
-  ctx.strokeStyle = 'rgba(245, 197, 96, 0.6)';
-  ctx.lineWidth = 1.4;
+  const danger = g.toast.icon === 'wraith';
+  ctx.fillStyle = 'rgba(16, 11, 34, 0.9)';
+  ctx.strokeStyle = danger ? 'rgba(255, 92, 92, 0.75)' : 'rgba(245, 197, 96, 0.6)';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.roundRect(cx - w / 2, cy - 21, w, 42, 21);
+  ctx.roundRect(cx - w / 2, cy - 22, w, 44, 22);
   ctx.fill();
   ctx.stroke();
-  drawShardIcon(ctx, cx - w / 2 + 24, cy, 9, g.animT);
+  // The icon matches the news.
+  const ix = cx - w / 2 + 30;
+  if (g.toast.icon === 'wraith') drawWraithFigure(ctx, ix, cy + 1, 30, g.animT, true, 0.4, 0);
+  else if (g.toast.icon === 'key') drawKeyIcon(ctx, ix, cy, 26, '#ffd97a');
+  else if (g.toast.icon === 'oil') drawOilIcon(ctx, ix, cy + 1, 13, g.animT);
+  else if (g.toast.icon === 'map') drawScrollIcon(ctx, ix, cy, 14, g.animT);
+  else if (g.toast.icon === 'shard') drawShardIcon(ctx, ix, cy, 10, g.animT);
+  else drawLantern(ctx, ix, cy, 30, g.animT, 1, 0);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ffe9a8';
-  ctx.fillText(g.toast.text, cx + 12, cy + 1);
+  ctx.fillStyle = danger ? '#fecdd3' : '#ffe9a8';
+  ctx.fillText(g.toast.text, cx + 24, cy + 1);
   ctx.restore();
 }
 
@@ -998,11 +1147,11 @@ export function drawScene(ctx, g) {
   drawItems(ctx, g, view, brightness);
   drawGate(ctx, g, view, brightness);
   drawExit(ctx, g, view);
-  for (const wraith of g.wraiths) {
+  g.wraiths.forEach((wraith, i) => {
     const d = Math.hypot(wraith.px - g.player.px, wraith.py - g.player.py);
-    if (g.scrollT > 0 || d <= g.lightRadius) drawWraith(ctx, g, view, wraith, 'body');
-    else if (d <= g.lightRadius + EYES_RANGE) drawWraith(ctx, g, view, wraith, 'eyes');
-  }
+    if (g.scrollT > 0 || d <= g.lightRadius) drawWraith(ctx, g, view, wraith, 'body', i);
+    else if (d <= g.lightRadius + EYES_RANGE) drawWraith(ctx, g, view, wraith, 'eyes', i);
+  });
   drawParticles(ctx, g, view);
   drawWisp(ctx, g, view);
   drawFloaters(ctx, g, view);
@@ -1172,7 +1321,7 @@ export function drawTitle(ctx, g) {
   // Legend chips: every icon the maze will show you, named.
   const legend = [
     ['shard', 'ember shard'], ['key', 'key'], ['oil', 'lantern oil'],
-    ['map', 'map scroll'], ['wraith', 'wraith — run'],
+    ['map', 'map scroll'], ['firefly', 'firefly +25'], ['wraith', 'wraith — run'],
   ];
   ctx.font = '600 17px system-ui, sans-serif';
   const widths = legend.map(([, text]) => ctx.measureText(text).width + 74);
@@ -1194,6 +1343,7 @@ export function drawTitle(ctx, g) {
     }
     if (kind === 'oil') drawOilIcon(ctx, ix, ly + 2, 16, g.animT);
     if (kind === 'map') drawScrollIcon(ctx, ix, ly, 17, g.animT);
+    if (kind === 'firefly') drawFireflyIcon(ctx, ix, ly, 17, g.animT, 2.1);
     if (kind === 'wraith') drawWraithFigure(ctx, ix, ly + 2, 40, g.animT, true, 0);
     ctx.fillStyle = INK;
     ctx.textAlign = 'left';
@@ -1230,9 +1380,10 @@ export function drawCard(ctx, g) {
     return;
   }
   if (g.screen === 'floorClear') {
+    driftingEmbers(ctx, g.animT, 30, { x: 40, y: 30, w: VIEW_W - 80, h: VIEW_H - 60 });
     panel(ctx, 640, 460);
-    driftingEmbers(ctx, g.animT, 26,
-      { x: VIEW_W / 2 - 300, y: VIEW_H / 2 - 210, w: 600, h: 420 });
+    driftingEmbers(ctx, g.animT, 10,
+      { x: VIEW_W / 2 - 280, y: VIEW_H / 2 - 222, w: 560, h: 56 });
     centreText(ctx, 'Floor lit!', VIEW_H / 2 - 172, '700 54px Georgia, serif', '#ffe9a8');
     centreText(ctx, g.floor.spec.name + ' is behind you. One heart mended.',
       VIEW_H / 2 - 116, 'italic 20px Georgia, serif', DIM);
@@ -1248,9 +1399,12 @@ export function drawCard(ctx, g) {
     return;
   }
   if (g.screen === 'victory') {
+    // Embers celebrate around the card and over its title — never
+    // across the score table, which must stay clean to read.
+    driftingEmbers(ctx, g.animT, 36, { x: 40, y: 30, w: VIEW_W - 80, h: VIEW_H - 60 });
     panel(ctx, 680, 530);
-    driftingEmbers(ctx, g.animT, 30,
-      { x: VIEW_W / 2 - 320, y: VIEW_H / 2 - 245, w: 640, h: 490 });
+    driftingEmbers(ctx, g.animT, 12,
+      { x: VIEW_W / 2 - 300, y: VIEW_H / 2 - 258, w: 600, h: 64 });
     drawLantern(ctx, VIEW_W / 2 - 288, VIEW_H / 2 - 192, 52, g.animT, 1, 0);
     drawLantern(ctx, VIEW_W / 2 + 288, VIEW_H / 2 - 192, 52, g.animT + 2, -1, 0);
     ctx.save();

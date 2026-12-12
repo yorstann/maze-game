@@ -8,9 +8,11 @@ You are a small lantern wisp in a dark maze. Your light shows only a
 few tiles around you; the map in the corner fills in as you explore.
 Collect **3 ember shards** on each floor, then reach the golden
 **EXIT**. Five floors down — each bigger, darker, wearing its own
-colours (ember stone, root-green, echo-violet, drowned teal, cold
-gold), and haunted by more wraiths than the last. The side panel
-always shows the map, your goal, and what every icon means.
+colours (ember stone, root-green, echo-violet, drowned teal,
+moon-silver indigo), and haunted by more wraiths than the last. The
+side panel leads with your goal as a checklist — key, gate, shards,
+exit, the current step lit — then the map, then what every icon
+means, fireflies included.
 
 ## How it plays
 

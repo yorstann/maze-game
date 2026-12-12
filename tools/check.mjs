@@ -14,6 +14,7 @@ import { floorSeed, makeRng } from '../game/src/random.js';
 import { makePlayer, updatePlayer } from '../game/src/player.js';
 import { makeWraith, updateWraiths } from '../game/src/wraiths.js';
 import { formatTime } from '../game/src/render.js';
+import { goalSteps } from '../game/src/minimap.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;
@@ -119,6 +120,37 @@ for (let seed = 1; seed <= 40; seed++) {
   }
   check('wisp arrives at the exit', player.x === floor.exit.x && player.y === floor.exit.y);
   check('steps counted along the route', steps === routeLen);
+}
+
+// ---- the GOAL checklist never lies ----
+{
+  const states = (g) => goalSteps(g).map((s) => s.id + ':' + s.state).join(' ');
+  const gated = (over) => ({
+    floor: { gate: { open: false } }, hasKey: false, shardsHeld: 1,
+    screen: 'play', ...over,
+  });
+  check('goal: key active first',
+    states(gated({})) === 'key:active gate:waiting shards:waiting exit:waiting');
+  check('goal: gate active with key held',
+    states(gated({ hasKey: true })) === 'key:done gate:active shards:waiting exit:waiting');
+  check('goal: shards active once gate open',
+    states(gated({ floor: { gate: { open: true } }, shardsHeld: 2 }))
+      === 'key:done gate:done shards:active exit:waiting');
+  check('goal: exit active at 3 shards',
+    states(gated({ floor: { gate: { open: true } }, shardsHeld: 3 }))
+      === 'key:done gate:done shards:done exit:active');
+  check('goal: victory ticks everything',
+    states(gated({ floor: { gate: { open: true } }, shardsHeld: 3, screen: 'victory' }))
+      === 'key:done gate:done shards:done exit:done');
+  check('goal: ungated floor is shards then exit',
+    states({ floor: { gate: null }, hasKey: false, shardsHeld: 0, screen: 'play' })
+      === 'shards:active exit:waiting');
+  // Gold belongs to exit/key/shards/lantern: the last floor's walls
+  // and floor must not be gold-dominant (blue channel beats red).
+  const last = FLOORS[FLOORS.length - 1].palette;
+  check('last floor walls are not gold', last.wall[2] > last.wall[0]);
+  check('last floor ground is not gold',
+    last.floorA[2] > last.floorA[0] && last.floorB[2] > last.floorB[0]);
 }
 
 // ---- small pure helpers ----

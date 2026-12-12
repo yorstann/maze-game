@@ -68,8 +68,10 @@ function announce(text) {
   if (live) live.textContent = text;
 }
 
-function showToast(text, seconds = 2.6) {
-  g.toast = { text, t: seconds };
+// The icon matches the news: a wraith warning wears a wraith, the
+// key toast a key — never a stray shard for everything.
+function showToast(text, seconds = 2.6, icon = 'lantern') {
+  g.toast = { text, t: seconds, icon };
   announce(text);
 }
 
@@ -84,9 +86,10 @@ function burst(x, y, color, count = 16) {
   }
 }
 
-// Score you can see: +100 floats up from every pickup.
+// Score you can see: +100 floats up beside the lantern, never
+// across its face.
 function floater(x, y, text, color) {
-  g.floaters.push({ x, y: y - 0.4, text, color, life: 1.1 });
+  g.floaters.push({ x: x + 0.58, y: y - 0.45, text, color, life: 1.1 });
 }
 
 export function startFloor(index) {
@@ -187,7 +190,7 @@ function onEnterTile() {
       sfx.shard();
       showToast(g.shardsHeld >= SHARDS_PER_FLOOR
         ? 'All shards lit — the EXIT is open!'
-        : 'Ember shard ' + g.shardsHeld + ' of ' + SHARDS_PER_FLOOR);
+        : 'Ember shard ' + g.shardsHeld + ' of ' + SHARDS_PER_FLOOR, 2.6, 'shard');
     }
   }
   for (const f of floor.fireflies) {
@@ -207,7 +210,7 @@ function onEnterTile() {
     burst(player.x, player.y, '#ffd97a', 18);
     floater(player.x, player.y, '+' + SCORE_KEY + ' KEY', '#ffe9a8');
     sfx.key();
-    showToast('Key taken — the gate will open.');
+    showToast('Key taken — the gate will open.', 2.6, 'key');
   }
   if (here(floor.oil)) {
     floor.oil.taken = true;
@@ -215,7 +218,7 @@ function onEnterTile() {
     burst(player.x, player.y, '#7dd3fc', 14);
     floater(player.x, player.y, 'OIL +' + OIL_SECONDS + 's', '#bae6fd');
     sfx.oil();
-    showToast('Lantern oil — wider light for ' + OIL_SECONDS + 's.');
+    showToast('Lantern oil — wider light for ' + OIL_SECONDS + 's.', 2.6, 'oil');
   }
   if (here(floor.scroll)) {
     floor.scroll.taken = true;
@@ -226,7 +229,7 @@ function onEnterTile() {
     burst(player.x, player.y, '#f8fafc', 14);
     floater(player.x, player.y, 'MAP REVEALED', '#f1f5f9');
     sfx.scroll();
-    showToast('Map scroll — the whole floor is revealed.');
+    showToast('Map scroll — the whole floor is revealed.', 2.6, 'map');
   }
   // Stepping up to a shut gate with the key swings it open.
   const gate = floor.gate;
@@ -239,7 +242,7 @@ function onEnterTile() {
       g.gateAnim = 0; // the portcullis rattles up into the lintel
       burst(player.x, player.y, '#ddd0ff', 14);
       sfx.gate();
-      showToast('The gate swings open.');
+      showToast('The gate swings open.', 2.6, 'key');
     }
   }
   if (player.x === floor.exit.x && player.y === floor.exit.y
@@ -269,7 +272,7 @@ function wraithTouch() {
     } else {
       respawnPlayer(g.player, g.floor.start);
       markExplored();
-      showToast('A wraith got you! +' + HIT_TIME_PENALTY + 's, back to the entrance.');
+      showToast('A wraith got you! +' + HIT_TIME_PENALTY + 's, back to the entrance.', 2.6, 'wraith');
     }
     return;
   }
@@ -345,7 +348,7 @@ function update(dt) {
   if (hunted && g.warnT <= 0) {
     g.warnT = 1.4;
     sfx.warn();
-    if (!g.toast || g.toast.t <= 0) showToast('A wraith is hunting you — run!', 1.4);
+    if (!g.toast || g.toast.t <= 0) showToast('A wraith is hunting you — run!', 1.4, 'wraith');
   }
   wraithTouch();
 }

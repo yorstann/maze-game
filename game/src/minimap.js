@@ -1,14 +1,16 @@
-// minimap.js — the right-hand panel: the map that fills in as the
-// lantern explores (walls drawn, so it reads as a map, not a blob),
-// the current goal in plain words, and a legend naming every icon.
-// The panel is part of the presentation: a glance tells you where you
-// are, what you still need, and what everything means.
+// minimap.js — the right-hand panel, in the order a glance needs it:
+// first the GOAL as a checklist (key, gate, shards, exit — the step
+// you are on glows, finished steps are ticked), then the map that
+// fills in as the lantern explores, then a compact two-column legend
+// naming every icon, fireflies included. A glance tells you what to
+// do next, where you are, and what everything means.
 
 import { DIRS, HUD_H, MAP_PANEL_W, SHARDS_PER_FLOOR, VIEW_H, VIEW_W } from './config.js';
 import { hasWall } from './maze.js';
 import { cellKey } from './pathfind.js';
 import {
-  drawKeyIcon, drawOilIcon, drawScrollIcon, drawShardIcon, drawWraithFigure,
+  drawFireflyIcon, drawKeyIcon, drawOilIcon, drawScrollIcon, drawShardIcon,
+  drawWraithFigure,
 } from './render.js';
 
 const INK = '#f3ead2';
@@ -17,6 +19,37 @@ const GOLD = '#f5c560';
 
 export function sidePanelBox() {
   return { x: VIEW_W - MAP_PANEL_W - 16, y: HUD_H + 12, w: MAP_PANEL_W, h: VIEW_H - HUD_H - 24 };
+}
+
+// The floor's quest in order, with each step done / active / waiting.
+// Pure, so tools/check.mjs can prove the checklist never lies: the
+// key step is active until the key is held, then the gate, then the
+// shards, then the exit; victory ticks everything.
+export function goalSteps(g) {
+  const steps = [];
+  const gate = g.floor && g.floor.gate;
+  const won = g.screen === 'victory';
+  if (gate) {
+    steps.push({
+      id: 'key', label: 'Find the KEY',
+      state: won || gate.open || g.hasKey ? 'done' : 'active',
+    });
+    steps.push({
+      id: 'gate', label: 'Open the GATE',
+      state: won || gate.open ? 'done' : g.hasKey ? 'active' : 'waiting',
+    });
+  }
+  const shardsDone = won || g.shardsHeld >= SHARDS_PER_FLOOR;
+  steps.push({
+    id: 'shards',
+    label: 'Ember shards ' + g.shardsHeld + '/' + SHARDS_PER_FLOOR,
+    state: shardsDone ? 'done' : (!gate || gate.open) ? 'active' : 'waiting',
+  });
+  steps.push({
+    id: 'exit', label: 'Reach the EXIT',
+    state: won ? 'done' : shardsDone ? 'active' : 'waiting',
+  });
+  return steps;
 }
 
 function divider(ctx, box, y) {
@@ -36,11 +69,132 @@ function divider(ctx, box, y) {
   ctx.fill();
 }
 
+function stepIcon(ctx, g, id, x, y, state) {
+  const dim = state === 'waiting';
+  ctx.save();
+  if (dim) ctx.globalAlpha = 0.45;
+  if (id === 'key') drawKeyIcon(ctx, x, y, 26, '#ffd97a');
+  if (id === 'gate') {
+    // A tiny portcullis: frame, three bars, cross band.
+    ctx.strokeStyle = '#c4b5fd';
+    ctx.lineWidth = 2.4;
+    ctx.strokeRect(x - 10, y - 12, 20, 24);
+    ctx.lineWidth = 2;
+    for (const bx of [-5, 0, 5]) {
+      ctx.beginPath();
+      ctx.moveTo(x + bx, y - 12);
+      ctx.lineTo(x + bx, y + 12);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(x - 10, y + 2);
+    ctx.lineTo(x + 10, y + 2);
+    ctx.stroke();
+  }
+  if (id === 'shards') {
+    for (let i = 0; i < SHARDS_PER_FLOOR; i++) {
+      const cx = x - 16 + i * 16;
+      if (i < g.shardsHeld) drawShardIcon(ctx, cx, y, 8.5, g.animT + i * 1.3);
+      else {
+        ctx.strokeStyle = 'rgba(255, 196, 107, 0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cx, y - 8);
+        ctx.lineTo(cx + 6, y);
+        ctx.lineTo(cx, y + 8);
+        ctx.lineTo(cx - 6, y);
+        ctx.closePath();
+        ctx.stroke();
+      }
+    }
+  }
+  if (id === 'exit') {
+    // A tiny golden arch with light inside.
+    ctx.strokeStyle = '#ffe9a8';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x - 9, y + 12);
+    ctx.lineTo(x - 9, y - 2);
+    ctx.arc(x, y - 2, 9, Math.PI, 0);
+    ctx.lineTo(x + 9, y + 12);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 233, 168, 0.75)';
+    ctx.beginPath();
+    ctx.moveTo(x - 5.5, y + 12);
+    ctx.lineTo(x - 5.5, y - 2);
+    ctx.arc(x, y - 2, 5.5, Math.PI, 0);
+    ctx.lineTo(x + 5.5, y + 12);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawGoal(ctx, g, box, top) {
+  ctx.textAlign = 'left';
+  ctx.fillStyle = INK;
+  ctx.font = '700 17px Georgia, serif';
+  ctx.fillText('GOAL', box.x + 16, top);
+  ctx.font = '600 12.5px system-ui, sans-serif';
+  ctx.fillStyle = DIM;
+  ctx.fillText('in this order', box.x + 70, top + 1);
+  let y = top + 16;
+  const steps = goalSteps(g);
+  for (const step of steps) {
+    // Ungated floors have two steps; give them the room four would take.
+    const rowH = steps.length > 2 ? 42 : 62;
+    const cy = y + rowH / 2;
+    if (step.state === 'active') {
+      // The step you are on: lit pill, gold rim, a pulsing marker.
+      const pulse = 0.75 + 0.25 * Math.sin(g.animT * 3.2);
+      ctx.fillStyle = 'rgba(245, 197, 96, 0.16)';
+      ctx.strokeStyle = 'rgba(245, 197, 96, ' + (0.55 + pulse * 0.4).toFixed(3) + ')';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(box.x + 10, y + 2, box.w - 20, rowH - 4, 11);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffe9a8';
+      ctx.beginPath();
+      ctx.moveTo(box.x + 20, cy - 6);
+      ctx.lineTo(box.x + 20, cy + 6);
+      ctx.lineTo(box.x + 29, cy);
+      ctx.closePath();
+      ctx.fill();
+    }
+    stepIcon(ctx, g, step.id, box.x + 52, cy, step.state);
+    ctx.font = step.state === 'active'
+      ? '700 17px system-ui, sans-serif' : '600 16px system-ui, sans-serif';
+    ctx.fillStyle = step.state === 'active' ? '#ffe9a8'
+      : step.state === 'done' ? DIM : 'rgba(243, 234, 210, 0.5)';
+    ctx.fillText(step.label, box.x + 82, cy);
+    if (step.state === 'done') {
+      // A ticked circle: finished, no need to think about it again.
+      const tx = box.x + box.w - 28;
+      ctx.strokeStyle = '#a7f3c9';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(tx, cy, 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#a7f3c9';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(tx - 5, cy);
+      ctx.lineTo(tx - 1.5, cy + 4);
+      ctx.lineTo(tx + 5.5, cy - 4.5);
+      ctx.stroke();
+    }
+    y += rowH;
+  }
+  return y;
+}
+
 function drawMapGrid(ctx, g, box, top) {
   const { floor, explored, player } = g;
   const pal = floor.spec.palette;
   const gridW = box.w - 28;
-  const cell = Math.min(gridW / floor.cols, 252 / floor.rows);
+  const cell = Math.min(gridW / floor.cols, 196 / floor.rows);
   const ox = box.x + (box.w - cell * floor.cols) / 2;
   const oy = top;
   const seen = (x, y) => explored.has(cellKey(x, y));
@@ -162,25 +316,30 @@ export function drawSidePanel(ctx, g) {
   ctx.roundRect(box.x, box.y, box.w, box.h, 14);
   ctx.fill();
   ctx.stroke();
-
   ctx.textBaseline = 'middle';
+
+  // 1) The goal checklist, first and biggest.
+  let y = drawGoal(ctx, g, box, box.y + 26);
+  y += 14;
+  divider(ctx, box, y);
+  y += 24;
+
+  // 2) The map.
   ctx.textAlign = 'left';
   ctx.fillStyle = INK;
   ctx.font = '700 16px Georgia, serif';
-  ctx.fillText('MAP', box.x + 16, box.y + 24);
-  ctx.font = '600 13px system-ui, sans-serif';
+  ctx.fillText('MAP', box.x + 16, y);
+  ctx.font = '600 12.5px system-ui, sans-serif';
   ctx.fillStyle = DIM;
-  ctx.fillText('fills as you explore', box.x + 62, box.y + 24);
+  ctx.fillText('fills as you explore', box.x + 60, y + 1);
   const total = g.floor.cols * g.floor.rows;
   const pct = Math.round((g.explored.size / total) * 100);
   ctx.textAlign = 'right';
   ctx.fillStyle = GOLD;
   ctx.font = '700 15px system-ui, sans-serif';
-  ctx.fillText(pct + '% lit', box.x + box.w - 16, box.y + 24);
-
-  const gridBottom = drawMapGrid(ctx, g, box, box.y + 44);
-  // Explored progress bar.
-  const barY = gridBottom + 14;
+  ctx.fillText(pct + '% lit', box.x + box.w - 16, y);
+  const gridBottom = drawMapGrid(ctx, g, box, y + 18);
+  const barY = gridBottom + 12;
   ctx.fillStyle = 'rgba(243, 234, 210, 0.14)';
   ctx.beginPath();
   ctx.roundRect(box.x + 16, barY, box.w - 32, 6, 3);
@@ -190,87 +349,37 @@ export function drawSidePanel(ctx, g) {
   ctx.roundRect(box.x + 16, barY, (box.w - 32) * (g.explored.size / total), 6, 3);
   ctx.fill();
   ctx.textAlign = 'left';
-  ctx.font = '13px system-ui, sans-serif';
+  ctx.font = '12.5px system-ui, sans-serif';
   ctx.fillStyle = DIM;
-  ctx.fillText(g.explored.size + ' / ' + total + ' cells lit', box.x + 16, barY + 20);
+  ctx.fillText(g.explored.size + ' / ' + total + ' cells lit', box.x + 16, barY + 18);
 
-  let y = barY + 44;
+  // 3) The legend, compact: two columns, every icon named —
+  // fireflies too, they are points, not decoration.
+  y = barY + 38;
   divider(ctx, box, y);
-  y += 26;
-  ctx.fillStyle = INK;
-  ctx.font = '700 16px Georgia, serif';
-  ctx.fillText('GOAL', box.x + 16, y);
-  y += 30;
-  for (let i = 0; i < SHARDS_PER_FLOOR; i++) {
-    if (i < g.shardsHeld) drawShardIcon(ctx, box.x + 28 + i * 32, y, 12, g.animT + i * 1.3);
-    else {
-      ctx.strokeStyle = 'rgba(255, 196, 107, 0.5)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      const cx = box.x + 28 + i * 32;
-      ctx.moveTo(cx, y - 11);
-      ctx.lineTo(cx + 8, y);
-      ctx.lineTo(cx, y + 11);
-      ctx.lineTo(cx - 8, y);
-      ctx.closePath();
-      ctx.stroke();
-    }
-  }
-  ctx.font = '600 15.5px system-ui, sans-serif';
-  ctx.fillStyle = INK;
-  ctx.fillText('shards ' + g.shardsHeld + ' / ' + SHARDS_PER_FLOOR, box.x + 126, y);
-  y += 30;
-  ctx.font = '600 15px system-ui, sans-serif';
-  if (g.shardsHeld >= SHARDS_PER_FLOOR) {
-    ctx.fillStyle = '#ffe9a8';
-    ctx.fillText('The EXIT is open — go!', box.x + 16, y);
-  } else {
-    ctx.fillStyle = DIM;
-    ctx.fillText('Then reach the golden EXIT.', box.x + 16, y);
-  }
-  y += 26;
-  if (g.floor.gate) {
-    ctx.font = '600 15px system-ui, sans-serif';
-    if (g.floor.gate.open) {
-      ctx.fillStyle = '#a7f3c9';
-      ctx.fillText('Gate open — the way is clear.', box.x + 16, y);
-    } else if (g.hasKey) {
-      ctx.fillStyle = '#ffe9a8';
-      ctx.fillText('Key held — walk to the gate.', box.x + 16, y);
-    } else {
-      ctx.fillStyle = '#ddd0ff';
-      ctx.fillText('A locked gate guards a shard.', box.x + 16, y);
-      y += 22;
-      ctx.fillStyle = DIM;
-      ctx.fillText('Find the golden KEY first.', box.x + 16, y);
-    }
-    y += 30;
-  }
-
-  divider(ctx, box, y);
-  y += 28;
   const legend = [
-    ['shard', 'ember shard — collect 3'],
-    ['key', 'key — opens the gate'],
-    ['oil', 'lantern oil — wider light'],
-    ['map', 'map scroll — reveals floor'],
-    ['wraith', 'wraith — do not touch'],
+    ['shard', 'shard ×3'], ['key', 'key → gate'],
+    ['oil', 'oil: +light'], ['map', 'scroll: map'],
+    ['firefly', 'firefly +25'], ['wraith', 'wraith: run!'],
   ];
-  for (const [kind, text] of legend) {
-    const ix = box.x + 30;
-    if (kind === 'shard') drawShardIcon(ctx, ix, y, 11, g.animT);
-    if (kind === 'key') drawKeyIcon(ctx, ix, y, 24, '#ffd97a');
-    if (kind === 'oil') drawOilIcon(ctx, ix, y + 1, 12, g.animT);
-    if (kind === 'map') drawScrollIcon(ctx, ix, y, 13, g.animT);
-    if (kind === 'wraith') drawWraithFigure(ctx, ix, y + 1, 30, g.animT, true, 0);
-    ctx.font = '600 14.5px system-ui, sans-serif';
+  legend.forEach(([kind, text], i) => {
+    const colX = box.x + 14 + (i % 2) * ((box.w - 28) / 2);
+    const rowY = y + 26 + Math.floor(i / 2) * 36;
+    const ix = colX + 16;
+    if (kind === 'shard') drawShardIcon(ctx, ix, rowY, 10, g.animT);
+    if (kind === 'key') drawKeyIcon(ctx, ix, rowY, 22, '#ffd97a');
+    if (kind === 'oil') drawOilIcon(ctx, ix, rowY + 1, 11, g.animT);
+    if (kind === 'map') drawScrollIcon(ctx, ix, rowY, 12, g.animT);
+    if (kind === 'firefly') drawFireflyIcon(ctx, ix, rowY, 13, g.animT, 2.1);
+    if (kind === 'wraith') drawWraithFigure(ctx, ix, rowY + 1, 27, g.animT, true, 0);
+    ctx.font = '600 13.5px system-ui, sans-serif';
     ctx.fillStyle = DIM;
-    ctx.fillText(text, box.x + 58, y);
-    y += 31;
-  }
+    ctx.textAlign = 'left';
+    ctx.fillText(text, colX + 38, rowY);
+  });
 
-  ctx.font = '13px system-ui, sans-serif';
+  ctx.font = '12.5px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(243, 234, 210, 0.5)';
-  ctx.fillText('WASD walk · click a lit tile · P pause', box.x + 16, box.y + box.h - 18);
+  ctx.fillText('WASD walk · click a lit tile · P pause', box.x + 16, box.y + box.h - 16);
   ctx.restore();
 }
