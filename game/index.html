@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lentera Labirin — a lantern maze game</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="game" width="1280" height="720"
+    aria-label="Lentera Labirin: guide the lantern wisp through five dark mazes, collect three ember shards per floor, find the key, dodge the wraiths, and reach the golden exit."></canvas>
+  <p id="live" class="visually-hidden" aria-live="polite"></p>
+  <p id="hint">WASD / arrows to walk · click a lit tile to path there · P pause · M mute · R twice restarts</p>
+</main>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

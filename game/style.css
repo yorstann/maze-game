@@ -1,0 +1,60 @@
+/* Lentera Labirin — page frame. The game itself is one canvas;
+   this only centres it on a deep-indigo page. */
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(1200px 700px at 50% 38%, #241a4a 0%, #120e26 62%, #0b0820 100%);
+  color: #f3ead2;
+  font-family: system-ui, sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+}
+
+#game {
+  width: min(1280px, 96vw);
+  height: auto;
+  border: 2px solid rgba(245, 197, 96, 0.45);
+  border-radius: 14px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6), 0 0 90px rgba(255, 184, 77, 0.12);
+  background: #120e26;
+  cursor: pointer;
+}
+
+#hint {
+  margin: 0;
+  font-size: 14px;
+  color: rgba(243, 234, 210, 0.66);
+  letter-spacing: 0.02em;
+}
+
+/* Screenshot poses: the canvas alone, exactly 1280x720. */
+body.shot #stage { padding: 0; gap: 0; }
+body.shot #hint { display: none; }
+body.shot #game {
+  width: 1280px;
+  height: 720px;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
