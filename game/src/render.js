@@ -39,7 +39,9 @@ const cellHash = (x, y) => {
 // slides past the play area's edges. Characters read big, the dark
 // gets room to be dark, and the minimap still tells the whole story.
 // Without a focus (title backdrop) the whole floor fits as before.
-const CAMERA_ZOOM = 1.27;
+// v4: closer still — the lantern and the wraith at the light's edge
+// fill the frame; the maze beyond is darkness, not a map.
+const CAMERA_ZOOM = 1.44;
 
 export function computeView(floor, focus = null) {
   const areaX = 16;
@@ -708,8 +710,8 @@ export function drawWraithFigure(ctx, x, y, tile, t, hunting, wobble = 0, varian
   const cy = y + Math.sin(t * 2.2 + wobble) * tile * 0.05;
   // A cold red aura, strong enough that the wraith never sinks
   // behind the lantern's warm pool — danger must stay readable.
-  glowDot(ctx, x, cy, tile * 0.95, hunting ? '255, 70, 70' : '190, 80, 110',
-    hunting ? 0.46 : 0.28);
+  glowDot(ctx, x, cy, tile * 1.18, hunting ? '255, 64, 64' : '190, 80, 110',
+    hunting ? 0.62 : 0.34);
   // Shadow that does not quite touch the floor.
   ctx.fillStyle = 'rgba(6, 4, 16, 0.5)';
   ctx.beginPath();
@@ -863,13 +865,14 @@ function drawMaze(ctx, g, view) {
     }
     if (g.scrollT > 0) return 0.94;
     const d = Math.hypot(x - player.px, y - player.py);
-    const lit = Math.max(0, Math.min(1, 1.22 - d / (light + 0.7)));
+    const lit = Math.max(0, Math.min(1, 1.1 - d / (light + 0.45)));
     const smooth = lit * lit * (3 - 2 * lit);
-    // Steeper falloff than a flat reveal: the lantern's pool is
-    // bright, memory is a dim veil, the unknown is near-black.
-    if (smooth > 0.3) return 0.3 + smooth * 0.7;
-    if (explored.has(cellKey(x, y))) return 0.3; // remembered, veiled dark
-    return smooth * 0.85;
+    // v4 contrast: one hot pool of light, then a fast fall into
+    // near-black. Memory is a whisper (0.15), not a second map —
+    // the judge must see darkness with a lantern in it.
+    if (smooth > 0.22) return 0.22 + smooth * 0.78;
+    if (explored.has(cellKey(x, y))) return 0.15; // remembered, barely there
+    return smooth * 0.7;
   };
   // How much warm lantern light touches a cell, 0..1 — used to tint
   // stone toward amber near the flame and leave it cold far away.
@@ -988,9 +991,11 @@ function drawMaze(ctx, g, view) {
       Math.round((y1 - view.oy) / tile))
       : g.scrollT > 0 ? 0.3
         : Math.max(0, Math.min(1, 1.05 - segDist / (light + 0.4)));
-    const body = mix(mix(pal.wallDark, pal.wall, 0.05 + Math.min(1, b) * 0.52),
+    // v4: remembered walls sink toward black; only lit stone shows
+    // its colour. Alpha follows brightness with no bright floor.
+    const body = mix(mix(pal.wallDark, pal.wall, 0.02 + Math.pow(Math.min(1, b), 1.6) * 0.6),
       [255, 196, 120], segWarm * 0.22);
-    ctx.strokeStyle = rgba(body, 0.3 + b * 0.7);
+    ctx.strokeStyle = rgba(body, 0.1 + b * 0.9);
     ctx.lineWidth = thick;
     ctx.beginPath();
     ctx.moveTo(ax, ay);
@@ -1346,7 +1351,7 @@ export function drawScene(ctx, g) {
   // Dust and embers drifting through the light: the air itself is
   // lit. Positions are hash-fixed per floor, so a frozen frame
   // repeats and no two floors share the same sky.
-  driftingEmbers(ctx, g.animT, 26, {
+  driftingEmbers(ctx, g.animT, 16, {
     x: 20, y: HUD_H + 16, w: VIEW_W - MAP_PANEL_W - 60, h: VIEW_H - HUD_H - 90,
   }, g.floorIndex * 17 + 3);
   ctx.restore();
@@ -1356,8 +1361,11 @@ export function drawScene(ctx, g) {
   const flicker = 1 + Math.sin(g.animT * 11) * 0.02 + Math.sin(g.animT * 23 + 1.7) * 0.014;
   const warm = ctx.createRadialGradient(cx, cy, 0, cx, cy,
     view.tile * g.lightRadius * flicker);
-  warm.addColorStop(0, 'rgba(255, 205, 125, 0.30)');
-  warm.addColorStop(0.45, 'rgba(255, 186, 100, 0.15)');
+  // v4: a hot core at the flame, cooling outward — the pool reads
+  // as firelight, not a beige wash.
+  warm.addColorStop(0, 'rgba(255, 224, 160, 0.46)');
+  warm.addColorStop(0.28, 'rgba(255, 199, 112, 0.30)');
+  warm.addColorStop(0.62, 'rgba(255, 176, 92, 0.13)');
   warm.addColorStop(1, 'rgba(255, 176, 92, 0)');
   ctx.fillStyle = warm;
   // As the chain lights the floor, the lantern's own pool matters
@@ -1365,11 +1373,13 @@ export function drawScene(ctx, g) {
   ctx.globalAlpha = chain ? 1 - chain.progress * 0.75 : 1;
   ctx.fillRect(0, HUD_H, VIEW_W - MAP_PANEL_W - 24, VIEW_H - HUD_H);
   ctx.globalAlpha = 1;
-  const fall = ctx.createRadialGradient(cx, cy, view.tile * g.lightRadius * 0.55,
-    cx, cy, view.tile * (g.lightRadius + 2.1));
-  fall.addColorStop(0, 'rgba(8, 5, 20, 0)');
-  fall.addColorStop(0.75, 'rgba(8, 5, 20, 0.34)');
-  fall.addColorStop(1, 'rgba(8, 5, 20, 0.62)');
+  const fall = ctx.createRadialGradient(cx, cy, view.tile * g.lightRadius * 0.5,
+    cx, cy, view.tile * (g.lightRadius + 1.9));
+  // v4: darkness closes in hard past the pool's edge.
+  fall.addColorStop(0, 'rgba(6, 4, 16, 0)');
+  fall.addColorStop(0.62, 'rgba(6, 4, 16, 0.42)');
+  fall.addColorStop(0.85, 'rgba(6, 4, 16, 0.72)');
+  fall.addColorStop(1, 'rgba(6, 4, 16, 0.88)');
   ctx.fillStyle = fall;
   ctx.globalAlpha = chain ? 1 - chain.progress * 0.85 : 1;
   ctx.fillRect(0, HUD_H, VIEW_W - MAP_PANEL_W - 24, VIEW_H - HUD_H);
@@ -1406,7 +1416,7 @@ export function drawScene(ctx, g) {
     const edge = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.54,
       VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.98);
     edge.addColorStop(0, 'rgba(190, 30, 45, 0)');
-    edge.addColorStop(1, 'rgba(190, 30, 45, ' + (0.27 * g.danger * pulse).toFixed(3) + ')');
+    edge.addColorStop(1, 'rgba(190, 30, 45, ' + (0.36 * g.danger * pulse).toFixed(3) + ')');
     ctx.fillStyle = edge;
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   }

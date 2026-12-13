@@ -114,7 +114,7 @@ function posePlay(g, helpers) {
   g.steps = 38;
   g.score = 200; // 1 shard (100) + 4 fireflies (100)
   g.hearts = 3;
-  g.danger = 0.85;
+  g.danger = 1; // v4: full danger vignette — the hunt must read instantly
   revealAround(g, staged.x, staged.y, g.lightRadius + 0.5);
   stageTrail(g);
   stageBurst(g, staged.x, staged.y, '#ffc46b', 14);
