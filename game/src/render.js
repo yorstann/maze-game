@@ -34,16 +34,37 @@ const cellHash = (x, y) => {
   return ((h ^ (h >> 16)) >>> 0) / 4294967296;
 };
 
-export function computeView(floor) {
+// The camera leans in: tiles render a third larger than a whole-floor
+// fit and the view follows the lantern, clamped so the maze never
+// slides past the play area's edges. Characters read big, the dark
+// gets room to be dark, and the minimap still tells the whole story.
+// Without a focus (title backdrop) the whole floor fits as before.
+const CAMERA_ZOOM = 1.27;
+
+export function computeView(floor, focus = null) {
   const areaX = 16;
   const areaY = HUD_H + 12;
   const areaW = VIEW_W - MAP_PANEL_W - 48;
   const areaH = VIEW_H - HUD_H - 68;
-  const tile = Math.min(areaW / floor.cols, areaH / floor.rows);
+  const fit = Math.min(areaW / floor.cols, areaH / floor.rows);
+  if (!focus) {
+    return {
+      tile: fit,
+      ox: areaX + (areaW - fit * floor.cols) / 2,
+      oy: areaY + (areaH - fit * floor.rows) / 2,
+    };
+  }
+  const tile = fit * CAMERA_ZOOM;
+  const clampAxis = (want, span, areaStart, areaSpan) => {
+    if (span <= areaSpan) return areaStart + (areaSpan - span) / 2;
+    return Math.max(areaStart + areaSpan - span, Math.min(areaStart, want));
+  };
   return {
     tile,
-    ox: areaX + (areaW - tile * floor.cols) / 2,
-    oy: areaY + (areaH - tile * floor.rows) / 2,
+    ox: clampAxis(areaX + areaW / 2 - (focus.x + 0.5) * tile,
+      tile * floor.cols, areaX, areaW),
+    oy: clampAxis(areaY + areaH / 2 - (focus.y + 0.5) * tile,
+      tile * floor.rows, areaY, areaH),
   };
 }
 
@@ -617,6 +638,23 @@ function drawWisp(ctx, g, view) {
   const lean = (player.tx - player.px) * 0.14;
   const hunted = g.danger > 0.3 || g.wraiths.some((w) => w.hunting
     && Math.hypot(w.px - player.px, w.py - player.py) <= g.lightRadius + 1);
+  // Slow god-rays turning behind the glass, catching the dust —
+  // the volumetric moment that makes the lantern feel like a sun
+  // the size of a teacup.
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(g.animT * 0.14);
+  ctx.fillStyle = 'rgba(255, 226, 160, 0.055)';
+  for (let i = 0; i < 8; i++) {
+    ctx.rotate(Math.PI / 4);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(tile * 2.6, -tile * 0.17);
+    ctx.lineTo(tile * 2.6, tile * 0.17);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
   drawLantern(ctx, x, y, tile, g.animT, player.facing, lean,
     hunted ? 'panic' : 'calm');
   ctx.globalAlpha = 1;
@@ -758,6 +796,21 @@ function drawWraith(ctx, g, view, wraith, mode, variant = 0) {
     }
     return;
   }
+  // Smoke curling off the cloak: dark puffs rising and dissolving,
+  // hash-placed so a frozen frame is always the same frame.
+  for (let i = 0; i < 7; i++) {
+    const phase = (g.animT * 0.55 + cellHash(i * 3 + variant, 7)) % 1;
+    const sx = x + Math.sin(phase * 5.2 + i * 1.9) * tile * 0.22;
+    const sy = y - tile * 0.1 - phase * tile * 1.05;
+    const sr = tile * (0.1 + phase * 0.24);
+    const puff = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+    puff.addColorStop(0, 'rgba(38, 16, 44, ' + (0.34 * (1 - phase)).toFixed(3) + ')');
+    puff.addColorStop(1, 'rgba(38, 16, 44, 0)');
+    ctx.fillStyle = puff;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+  }
   drawWraithFigure(ctx, x, y, tile, g.animT, wraith.hunting, wraith.wobble, variant);
 }
 
@@ -769,11 +822,20 @@ function drawMaze(ctx, g, view) {
   const brightness = (x, y) => {
     if (g.scrollT > 0) return 0.94;
     const d = Math.hypot(x - player.px, y - player.py);
-    const lit = Math.max(0, Math.min(1, 1.18 - d / (light + 0.7)));
+    const lit = Math.max(0, Math.min(1, 1.22 - d / (light + 0.7)));
     const smooth = lit * lit * (3 - 2 * lit);
-    if (smooth > 0.38) return 0.38 + smooth * 0.62;
-    if (explored.has(cellKey(x, y))) return 0.38; // remembered, veiled dark
-    return smooth;
+    // Steeper falloff than a flat reveal: the lantern's pool is
+    // bright, memory is a dim veil, the unknown is near-black.
+    if (smooth > 0.3) return 0.3 + smooth * 0.7;
+    if (explored.has(cellKey(x, y))) return 0.3; // remembered, veiled dark
+    return smooth * 0.85;
+  };
+  // How much warm lantern light touches a cell, 0..1 — used to tint
+  // stone toward amber near the flame and leave it cold far away.
+  const warmth = (x, y) => {
+    if (g.scrollT > 0) return 0.35;
+    const d = Math.hypot(x - player.px, y - player.py);
+    return Math.max(0, Math.min(1, 1.05 - d / (light + 0.4)));
   };
 
   // Floor: one continuous stone surface, not a checkerboard of
@@ -789,7 +851,10 @@ function drawMaze(ctx, g, view) {
       const other = (x + y) % 2 === 0 ? pal.floorB : pal.floorA;
       const base = mix(own, other, 0.34);
       const shade = 0.94 + cellHash(x, y) * 0.12;
-      const rgb = mix([16, 12, 34], base, Math.min(1, b * shade + 0.12));
+      // Wet-stone sheen: floor near the flame warms and brightens
+      // like light pooling on damp flagstones.
+      const warmFloor = mix(base, [214, 150, 92], warmth(x, y) * 0.42);
+      const rgb = mix([13, 10, 30], warmFloor, Math.min(1, b * shade + 0.1));
       ctx.fillStyle = rgba(rgb, 1);
       const left = view.ox + x * tile;
       const top = view.oy + y * tile;
@@ -841,19 +906,36 @@ function drawMaze(ctx, g, view) {
     const dy = Math.sign(y2 - y1);
     return [x1 - dx * by, y1 - dy * by, x2 + dx * by, y2 + dy * by];
   };
+  // Shadows fall AWAY from the lantern: each wall throws its shade
+  // along the ray from the flame through the stone, longer the
+  // closer the wall stands to the light. This one pass is what
+  // turns flat bars into masonry in a dark room.
+  const lampX = px(view, player.px);
+  const lampY = py(view, player.py);
   for (const [x1, y1, x2, y2, b] of segments) {
     const [ax, ay, bx, by] = extend(x1, y1, x2, y2, thick * 0.5);
-    ctx.strokeStyle = 'rgba(5, 3, 14, ' + (0.55 * b).toFixed(3) + ')';
-    ctx.lineWidth = thick;
+    const mx = (x1 + x2) / 2 - lampX;
+    const my = (y1 + y2) / 2 - lampY;
+    const dist = Math.max(1, Math.hypot(mx, my));
+    const throwLen = thick * (0.35 + Math.max(0, 1 - dist / (tile * (light + 1))) * 1.15);
+    const sx = (mx / dist) * throwLen;
+    const sy = (my / dist) * throwLen + thick * 0.18;
+    ctx.strokeStyle = 'rgba(4, 2, 12, ' + (0.62 * b).toFixed(3) + ')';
+    ctx.lineWidth = thick * 1.04;
     ctx.beginPath();
-    ctx.moveTo(ax, ay + thick * 0.34);
-    ctx.lineTo(bx, by + thick * 0.34);
+    ctx.moveTo(ax + sx, ay + sy);
+    ctx.lineTo(bx + sx, by + sy);
     ctx.stroke();
   }
   for (const [x1, y1, x2, y2, b] of segments) {
     const [ax, ay, bx, by] = extend(x1, y1, x2, y2, thick * 0.52);
-    ctx.strokeStyle = rgba(mix(pal.wallDark, pal.wall, 0.22 + Math.min(1, b) * 0.58),
-      0.4 + b * 0.6);
+    // Stone near the flame catches amber; far stone stays cold.
+    const segDist = Math.hypot((x1 + x2) / 2 - lampX, (y1 + y2) / 2 - lampY) / tile;
+    const segWarm = g.scrollT > 0 ? 0.3
+      : Math.max(0, Math.min(1, 1.05 - segDist / (light + 0.4)));
+    const body = mix(mix(pal.wallDark, pal.wall, 0.08 + Math.min(1, b) * 0.72),
+      [255, 196, 120], segWarm * 0.3);
+    ctx.strokeStyle = rgba(body, 0.22 + b * 0.78);
     ctx.lineWidth = thick;
     ctx.beginPath();
     ctx.moveTo(ax, ay);
@@ -1133,11 +1215,25 @@ function drawToast(ctx, g) {
 }
 
 export function drawScene(ctx, g) {
-  const view = computeView(g.floor);
+  const view = computeView(g.floor, { x: g.player.px, y: g.player.py + 0.3 });
   g.view = view;
-  ctx.fillStyle = '#100c24';
+  // Cavern backdrop: a deep gradient in the floor's own glow colour,
+  // so the dark around the maze has depth instead of flat black.
+  const pal = g.floor.spec.palette;
+  const cave = ctx.createRadialGradient(
+    px(view, g.player.px), py(view, g.player.py), 60,
+    VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.72);
+  cave.addColorStop(0, 'rgba(' + pal.glow + ', 0.13)');
+  cave.addColorStop(0.45, '#16102e');
+  cave.addColorStop(1, '#0a0718');
+  ctx.fillStyle = cave;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   ctx.save();
+  // The zoomed maze stays inside its play area, never under the
+  // HUD or the side panel.
+  ctx.beginPath();
+  ctx.rect(8, HUD_H + 4, VIEW_W - MAP_PANEL_W - 32, VIEW_H - HUD_H - 12);
+  ctx.clip();
   if (g.shake > 0) {
     // A short, sharp shudder when a wraith lands its bite.
     const s = g.shake * 7;
@@ -1155,6 +1251,11 @@ export function drawScene(ctx, g) {
   drawParticles(ctx, g, view);
   drawWisp(ctx, g, view);
   drawFloaters(ctx, g, view);
+  // Dust and embers drifting through the light: the air itself is
+  // lit. Positions are hash-fixed, so a frozen frame repeats.
+  driftingEmbers(ctx, g.animT, 34, {
+    x: 20, y: HUD_H + 16, w: VIEW_W - MAP_PANEL_W - 60, h: VIEW_H - HUD_H - 90,
+  });
   ctx.restore();
   // Warm light pool around the lantern, darkness gathering beyond it.
   const cx = px(view, g.player.px);
@@ -1162,15 +1263,16 @@ export function drawScene(ctx, g) {
   const flicker = 1 + Math.sin(g.animT * 11) * 0.02 + Math.sin(g.animT * 23 + 1.7) * 0.014;
   const warm = ctx.createRadialGradient(cx, cy, 0, cx, cy,
     view.tile * g.lightRadius * flicker);
-  warm.addColorStop(0, 'rgba(255, 196, 110, 0.20)');
-  warm.addColorStop(0.6, 'rgba(255, 176, 92, 0.08)');
+  warm.addColorStop(0, 'rgba(255, 205, 125, 0.30)');
+  warm.addColorStop(0.45, 'rgba(255, 186, 100, 0.15)');
   warm.addColorStop(1, 'rgba(255, 176, 92, 0)');
   ctx.fillStyle = warm;
   ctx.fillRect(0, HUD_H, VIEW_W - MAP_PANEL_W - 24, VIEW_H - HUD_H);
-  const fall = ctx.createRadialGradient(cx, cy, view.tile * g.lightRadius * 0.6,
-    cx, cy, view.tile * (g.lightRadius + 1.9));
-  fall.addColorStop(0, 'rgba(9, 6, 22, 0)');
-  fall.addColorStop(1, 'rgba(9, 6, 22, 0.48)');
+  const fall = ctx.createRadialGradient(cx, cy, view.tile * g.lightRadius * 0.55,
+    cx, cy, view.tile * (g.lightRadius + 2.1));
+  fall.addColorStop(0, 'rgba(8, 5, 20, 0)');
+  fall.addColorStop(0.75, 'rgba(8, 5, 20, 0.34)');
+  fall.addColorStop(1, 'rgba(8, 5, 20, 0.62)');
   ctx.fillStyle = fall;
   ctx.fillRect(0, HUD_H, VIEW_W - MAP_PANEL_W - 24, VIEW_H - HUD_H);
   // Danger vignette: the edges of the world pulse red while hunted.
