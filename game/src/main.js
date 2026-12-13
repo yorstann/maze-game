@@ -52,6 +52,8 @@ const g = {
   hurtT: 0,                  // red flash after a hit
   danger: 0,                 // 0..1, how close the nearest hunter is
   gateAnim: 1,               // 0..1, portcullis sliding up
+  celebrateT: null,          // seconds since floor clear; drives the chain-lighting
+  camFocus: null,            // optional camera focus override (screenshot poses)
   fadeT: 0,                  // fade-in when a floor begins
   emberT: 0,                 // timer for ambient embers off the lantern
   breakdown: null,
@@ -86,10 +88,10 @@ function burst(x, y, color, count = 16) {
   }
 }
 
-// Score you can see: +100 floats up beside the lantern, never
-// across its face.
+// Score you can see: +100 floats up beside the lantern, clear of
+// its face and halo, never across either.
 function floater(x, y, text, color) {
-  g.floaters.push({ x: x + 0.58, y: y - 0.45, text, color, life: 1.1 });
+  g.floaters.push({ x: x + 0.92, y: y - 0.92, text, color, life: 1.1 });
 }
 
 export function startFloor(index) {
@@ -112,6 +114,9 @@ export function startFloor(index) {
   g.floaters = [];
   g.danger = 0;
   g.gateAnim = 1;
+  g.celebrateT = null;
+  g._chain = null;
+  g.camFocus = null;
   g.fadeT = 0.85; // the lantern fades up as the floor begins
   markExplored();
 }
@@ -151,6 +156,12 @@ function floorTimeBonus() {
 
 function clearFloor() {
   const timeBonus = floorTimeBonus();
+  // The signature moment starts now: camera pulls back, light
+  // chains through the corridors from the lantern, card after.
+  g.celebrateT = 0;
+  g._chain = null;
+  g.toast = null;
+  g.danger = 0;
   addScore(SCORE_FLOOR, 'floorBonus');
   addScore(timeBonus, 'timeBonus');
   g.breakdown = {
@@ -280,6 +291,7 @@ function wraithTouch() {
 
 function update(dt) {
   g.animT += dt;
+  if (g.celebrateT != null) g.celebrateT += dt;
   if (g.toast) g.toast.t -= dt;
   for (const p of g.particles) {
     p.x += p.vx * dt;

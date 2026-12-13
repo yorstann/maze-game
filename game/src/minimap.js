@@ -21,10 +21,12 @@ export function sidePanelBox() {
   return { x: VIEW_W - MAP_PANEL_W - 16, y: HUD_H + 12, w: MAP_PANEL_W, h: VIEW_H - HUD_H - 24 };
 }
 
-// The floor's quest in order, with each step done / active / waiting.
-// Pure, so tools/check.mjs can prove the checklist never lies: the
-// key step is active until the key is held, then the gate, then the
-// shards, then the exit; victory ticks everything.
+// The floor's quest, with each step done / active / waiting. Pure, so
+// tools/check.mjs can prove the checklist never lies. Key and gate are
+// sequential, but shards are a parallel objective — you can gather
+// them before the key exists in your hand — so the shard row is
+// active from the start and the header says so. No "in this order"
+// claim the game itself would contradict.
 export function goalSteps(g) {
   const steps = [];
   const gate = g.floor && g.floor.gate;
@@ -43,7 +45,8 @@ export function goalSteps(g) {
   steps.push({
     id: 'shards',
     label: 'Ember shards ' + g.shardsHeld + '/' + SHARDS_PER_FLOOR,
-    state: shardsDone ? 'done' : (!gate || gate.open) ? 'active' : 'waiting',
+    // Parallel objective: gatherable any time, gate or no gate.
+    state: shardsDone ? 'done' : 'active',
   });
   steps.push({
     id: 'exit', label: 'Reach the EXIT',
@@ -136,8 +139,8 @@ function drawGoal(ctx, g, box, top) {
   ctx.font = '700 17px Georgia, serif';
   ctx.fillText('GOAL', box.x + 16, top);
   ctx.font = '600 12.5px system-ui, sans-serif';
-  ctx.fillStyle = DIM;
-  ctx.fillText('in this order', box.x + 70, top + 1);
+  ctx.fillStyle = 'rgba(255, 217, 122, 0.85)';
+  ctx.fillText('shards anytime', box.x + 70, top + 1);
   let y = top + 16;
   const steps = goalSteps(g);
   for (const step of steps) {
@@ -199,17 +202,36 @@ function drawMapGrid(ctx, g, box, top) {
   const oy = top;
   const seen = (x, y) => explored.has(cellKey(x, y));
 
-  // Unexplored ground: barely-there cells, so the panel never looks
-  // broken-empty and explored ground clearly stands out.
+  // Unexplored ground reads as fog, not as a broken map: every cell
+  // is drawn, unexplored ones as a dim chequer with a dusting of
+  // fog dots, explored ones bright with their walls. Two explored
+  // islands separated by fog then look like what they are — ground
+  // the lantern has not reached yet.
   ctx.fillStyle = 'rgba(243, 234, 210, 0.045)';
   ctx.beginPath();
   ctx.roundRect(ox - 3, oy - 3, cell * floor.cols + 6, cell * floor.rows + 6, 8);
   ctx.fill();
+  ctx.strokeStyle = 'rgba(245, 197, 96, 0.22)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  for (let y = 0; y < floor.rows; y++) {
+    for (let x = 0; x < floor.cols; x++) {
+      if (seen(x, y)) continue;
+      ctx.fillStyle = (x + y) % 2 === 0
+        ? 'rgba(160, 150, 200, 0.10)' : 'rgba(160, 150, 200, 0.055)';
+      ctx.fillRect(ox + x * cell + 0.5, oy + y * cell + 0.5, cell - 1, cell - 1);
+      ctx.fillStyle = 'rgba(210, 200, 235, 0.16)';
+      ctx.beginPath();
+      ctx.arc(ox + (x + 0.5) * cell, oy + (y + 0.5) * cell,
+        Math.max(0.9, cell * 0.07), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   for (let y = 0; y < floor.rows; y++) {
     for (let x = 0; x < floor.cols; x++) {
       if (!seen(x, y)) continue;
       const base = (x + y) % 2 === 0 ? pal.floorA : pal.floorB;
-      const lift = 46;
+      const lift = 62;
       ctx.fillStyle = 'rgba(' + Math.min(255, base[0] + lift) + ','
         + Math.min(255, base[1] + lift) + ',' + Math.min(255, base[2] + lift) + ',0.95)';
       ctx.fillRect(ox + x * cell + 0.5, oy + y * cell + 0.5, cell - 1, cell - 1);
@@ -331,7 +353,7 @@ export function drawSidePanel(ctx, g) {
   ctx.fillText('MAP', box.x + 16, y);
   ctx.font = '600 12.5px system-ui, sans-serif';
   ctx.fillStyle = DIM;
-  ctx.fillText('fills as you explore', box.x + 60, y + 1);
+  ctx.fillText('dark = unexplored', box.x + 60, y + 1);
   const total = g.floor.cols * g.floor.rows;
   const pct = Math.round((g.explored.size / total) * 100);
   ctx.textAlign = 'right';
@@ -372,14 +394,14 @@ export function drawSidePanel(ctx, g) {
     if (kind === 'map') drawScrollIcon(ctx, ix, rowY, 12, g.animT);
     if (kind === 'firefly') drawFireflyIcon(ctx, ix, rowY, 13, g.animT, 2.1);
     if (kind === 'wraith') drawWraithFigure(ctx, ix, rowY + 1, 27, g.animT, true, 0);
-    ctx.font = '600 13.5px system-ui, sans-serif';
-    ctx.fillStyle = DIM;
+    ctx.font = '600 14px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(243, 234, 210, 0.88)';
     ctx.textAlign = 'left';
     ctx.fillText(text, colX + 38, rowY);
   });
 
-  ctx.font = '12.5px system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(243, 234, 210, 0.5)';
+  ctx.font = '600 13.5px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(243, 234, 210, 0.85)';
   ctx.fillText('WASD walk · click a lit tile · P pause', box.x + 16, box.y + box.h - 16);
   ctx.restore();
 }

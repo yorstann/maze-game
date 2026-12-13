@@ -12,8 +12,8 @@
 import {
   DIRS, EYES_RANGE, HUD_H, MAP_PANEL_W, SHARDS_PER_FLOOR, VIEW_H, VIEW_W,
 } from './config.js';
-import { hasWall } from './maze.js';
-import { cellKey } from './pathfind.js';
+import { canStep, hasWall } from './maze.js';
+import { cellKey, distanceField } from './pathfind.js';
 import { drawSidePanel } from './minimap.js';
 
 const INK = '#f3ead2';
@@ -70,6 +70,29 @@ export function computeView(floor, focus = null) {
 
 const px = (view, tx) => view.ox + (tx + 0.5) * view.tile;
 const py = (view, ty) => view.oy + (ty + 0.5) * view.tile;
+
+// The signature moment: when a floor is cleared the camera pulls
+// back and light chains outward from the lantern along the real
+// corridors — BFS distance from the exit, so the wave turns corners
+// the way the player walked them — until the whole maze is lit.
+// Deterministic: the field is a pure function of the floor, and the
+// wave is a pure function of celebrateT, so a frozen pose repeats.
+export function celebration(g) {
+  if (g.celebrateT == null || !g.floor) return null;
+  if (!g._chain || g._chain.floor !== g.floor) {
+    const field = distanceField(g.floor.cols, g.floor.rows,
+      (x, y, dir) => canStep(g.floor, x, y, dir),
+      g.player.x, g.player.y);
+    let max = 1;
+    for (const d of field.values()) if (d > max) max = d;
+    g._chain = { floor: g.floor, field, max };
+  }
+  const dur = g.screen === 'victory' ? 3.0 : 1.5;
+  const progress = Math.min(1, g.celebrateT / dur);
+  // Ease-out: the wave races away, then savours the far corners.
+  const eased = 1 - Math.pow(1 - progress, 2.2);
+  return { ...g._chain, dur, progress, wave: eased * g._chain.max };
+}
 
 function label(ctx, text, x, y, color = INK) {
   ctx.save();
@@ -368,27 +391,35 @@ function drawGate(ctx, g, view, brightness) {
   ctx.save();
   ctx.translate(mx, my);
   if (!vertical) ctx.rotate(Math.PI / 2);
-  // The gate fills the whole passage: stone frame wall to wall, a
-  // dark iron sheet behind the bars so no light bleeds through it.
-  const w = tile * 0.78;
-  const h = tile * 1.02;
+  // The gate plugs the whole passage cell to cell: stone jambs run
+  // into the walls either side, a dark iron sheet behind the bars
+  // so no light bleeds through. It must read as a shut corridor —
+  // the only way through — never as furniture standing in a cell.
+  const w = tile * 0.94;
+  const h = tile * 1.14;
   const lift = openT * h * 0.92; // bars slide up into the lintel
-  ctx.fillStyle = 'rgba(12, 9, 28, 0.92)';
+  ctx.fillStyle = 'rgba(12, 9, 28, 0.94)';
   ctx.fillRect(-w / 2, -h / 2, w, h);
   // Stone posts either side of the passage, chunky enough to read
   // as masonry the bars are set into.
   const post = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
   post.addColorStop(0, '#3d2f5e');
-  post.addColorStop(0.5, '#5d4a8f');
+  post.addColorStop(0.5, '#6a559e');
   post.addColorStop(1, '#3d2f5e');
   ctx.fillStyle = post;
   for (const side of [-1, 1]) {
     ctx.beginPath();
-    ctx.roundRect(-w / 2 - tile * 0.09, side * h / 2 - tile * 0.1,
-      w + tile * 0.18, tile * 0.2, 3);
+    ctx.roundRect(-w / 2 - tile * 0.1, side * h / 2 - tile * 0.11,
+      w + tile * 0.2, tile * 0.22, 3);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(221, 208, 255, 0.35)';
+    ctx.strokeStyle = 'rgba(221, 208, 255, 0.4)';
     ctx.lineWidth = 1.2;
+    ctx.stroke();
+    // Jambs reaching past the cell edge into the flanking walls.
+    ctx.beginPath();
+    ctx.roundRect(side * (w / 2) - tile * 0.05, -h / 2 - tile * 0.14,
+      tile * 0.16, h + tile * 0.28, 3);
+    ctx.fill();
     ctx.stroke();
   }
   ctx.save();
@@ -675,8 +706,10 @@ export function drawWraithFigure(ctx, x, y, tile, t, hunting, wobble = 0, varian
   const look = WRAITH_LOOKS[Math.abs(variant) % WRAITH_LOOKS.length];
   const r = tile * 0.38 * look.scale;
   const cy = y + Math.sin(t * 2.2 + wobble) * tile * 0.05;
-  glowDot(ctx, x, cy, tile * 0.8, hunting ? '255, 70, 70' : '190, 80, 110',
-    hunting ? 0.3 : 0.2);
+  // A cold red aura, strong enough that the wraith never sinks
+  // behind the lantern's warm pool — danger must stay readable.
+  glowDot(ctx, x, cy, tile * 0.95, hunting ? '255, 70, 70' : '190, 80, 110',
+    hunting ? 0.46 : 0.28);
   // Shadow that does not quite touch the floor.
   ctx.fillStyle = 'rgba(6, 4, 16, 0.5)';
   ctx.beginPath();
@@ -819,7 +852,15 @@ function drawMaze(ctx, g, view) {
   const tile = view.tile;
   const pal = floor.spec.palette;
   const light = g.lightRadius;
+  const chain = celebration(g);
+  const chainDist = (x, y) => (chain ? chain.field.get(cellKey(x, y)) ?? 999 : 0);
   const brightness = (x, y) => {
+    if (chain) {
+      const d = chainDist(x, y);
+      if (d <= chain.wave) return 0.94;          // lit by the chain
+      if (d <= chain.wave + 2) return 1;         // the wavefront itself
+      return explored.has(cellKey(x, y)) ? 0.26 : 0.13; // still dark
+    }
     if (g.scrollT > 0) return 0.94;
     const d = Math.hypot(x - player.px, y - player.py);
     const lit = Math.max(0, Math.min(1, 1.22 - d / (light + 0.7)));
@@ -833,6 +874,12 @@ function drawMaze(ctx, g, view) {
   // How much warm lantern light touches a cell, 0..1 — used to tint
   // stone toward amber near the flame and leave it cold far away.
   const warmth = (x, y) => {
+    if (chain) {
+      const d = chainDist(x, y);
+      if (d <= chain.wave) return 0.55;
+      if (d <= chain.wave + 2) return 0.95;
+      return 0;
+    }
     if (g.scrollT > 0) return 0.35;
     const d = Math.hypot(x - player.px, y - player.py);
     return Math.max(0, Math.min(1, 1.05 - d / (light + 0.4)));
@@ -852,9 +899,13 @@ function drawMaze(ctx, g, view) {
       const base = mix(own, other, 0.34);
       const shade = 0.94 + cellHash(x, y) * 0.12;
       // Wet-stone sheen: floor near the flame warms and brightens
-      // like light pooling on damp flagstones.
-      const warmFloor = mix(base, [214, 150, 92], warmth(x, y) * 0.42);
-      const rgb = mix([13, 10, 30], warmFloor, Math.min(1, b * shade + 0.1));
+      // like light pooling on damp flagstones. Lit corridor must
+      // clearly outshine the walls around it, so the walkable
+      // ground gets an extra lift the masonry never does.
+      const warmFloor = mix(base, [228, 164, 102], warmth(x, y) * 0.48);
+      const lifted = warmFloor.map((c) => Math.min(255,
+        c + Math.max(0, b - 0.45) * 52));
+      const rgb = mix([13, 10, 30], lifted, Math.min(1, b * shade + 0.14));
       ctx.fillStyle = rgba(rgb, 1);
       const left = view.ox + x * tile;
       const top = view.oy + y * tile;
@@ -900,7 +951,7 @@ function drawMaze(ctx, g, view) {
   // corner so runs join into one wall, a darker stone body, brick
   // joints ticked along each run, and a thin lit arris on top.
   ctx.lineCap = 'square';
-  const thick = Math.max(4, tile * 0.21);
+  const thick = Math.max(4.5, tile * 0.25);
   const extend = (x1, y1, x2, y2, by) => {
     const dx = Math.sign(x2 - x1);
     const dy = Math.sign(y2 - y1);
@@ -928,19 +979,42 @@ function drawMaze(ctx, g, view) {
     ctx.stroke();
   }
   for (const [x1, y1, x2, y2, b] of segments) {
-    const [ax, ay, bx, by] = extend(x1, y1, x2, y2, thick * 0.52);
+    const [ax, ay, bx, by] = extend(x1, y1, x2, y2, thick * 0.62);
     // Stone near the flame catches amber; far stone stays cold.
+    // The body stays darker than lit corridor floor: walls are the
+    // dark frame, the path is the bright ribbon inside it.
     const segDist = Math.hypot((x1 + x2) / 2 - lampX, (y1 + y2) / 2 - lampY) / tile;
-    const segWarm = g.scrollT > 0 ? 0.3
-      : Math.max(0, Math.min(1, 1.05 - segDist / (light + 0.4)));
-    const body = mix(mix(pal.wallDark, pal.wall, 0.08 + Math.min(1, b) * 0.72),
-      [255, 196, 120], segWarm * 0.3);
-    ctx.strokeStyle = rgba(body, 0.22 + b * 0.78);
+    const segWarm = chain ? warmth(Math.round((x1 - view.ox) / tile),
+      Math.round((y1 - view.oy) / tile))
+      : g.scrollT > 0 ? 0.3
+        : Math.max(0, Math.min(1, 1.05 - segDist / (light + 0.4)));
+    const body = mix(mix(pal.wallDark, pal.wall, 0.05 + Math.min(1, b) * 0.52),
+      [255, 196, 120], segWarm * 0.22);
+    ctx.strokeStyle = rgba(body, 0.3 + b * 0.7);
     ctx.lineWidth = thick;
     ctx.beginPath();
     ctx.moveTo(ax, ay);
     ctx.lineTo(bx, by);
     ctx.stroke();
+  }
+  // Corner stones: a filled block at every wall junction, so runs
+  // meet as one continuous wall instead of scattered fence pieces
+  // with gaps at the corners.
+  const corners = new Map();
+  for (const [x1, y1, x2, y2, b] of segments) {
+    for (const [cx, cy] of [[x1, y1], [x2, y2]]) {
+      const key = Math.round(cx) + ',' + Math.round(cy);
+      const prev = corners.get(key);
+      if (!prev || b > prev[2]) corners.set(key, [cx, cy, b]);
+    }
+  }
+  for (const [cx, cy, b] of corners.values()) {
+    const body = mix(pal.wallDark, pal.wall, 0.05 + Math.min(1, b) * 0.52);
+    ctx.fillStyle = rgba(body, 0.3 + b * 0.7);
+    ctx.beginPath();
+    ctx.roundRect(cx - thick * 0.56, cy - thick * 0.56,
+      thick * 1.12, thick * 1.12, thick * 0.22);
+    ctx.fill();
   }
   // Brick joints: short dark ticks across the band, offset per run
   // by a fixed hash so the courses do not line up like graph paper.
@@ -948,7 +1022,7 @@ function drawMaze(ctx, g, view) {
     if (b < 0.3) continue;
     const horizontal = y1 === y2;
     const joints = 3;
-    ctx.strokeStyle = 'rgba(10, 7, 24, ' + (0.4 * b).toFixed(3) + ')';
+    ctx.strokeStyle = 'rgba(10, 7, 24, ' + (0.28 * b).toFixed(3) + ')';
     ctx.lineWidth = Math.max(1.2, thick * 0.16);
     for (let i = 1; i < joints; i++) {
       const f = i / joints + (cellHash(Math.round(x1), Math.round(y1)) - 0.5) * 0.08;
@@ -967,8 +1041,8 @@ function drawMaze(ctx, g, view) {
   }
   for (const [x1, y1, x2, y2, b] of segments) {
     if (b < 0.4) continue;
-    const [ax, ay, bx, by] = extend(x1, y1, x2, y2, thick * 0.4);
-    ctx.strokeStyle = 'rgba(255, 244, 214, ' + (0.3 * b).toFixed(3) + ')';
+    const [ax, ay, bx, by] = extend(x1, y1, x2, y2, thick * 0.5);
+    ctx.strokeStyle = 'rgba(255, 244, 214, ' + (0.18 * b).toFixed(3) + ')';
     ctx.lineWidth = Math.max(1.4, thick * 0.26);
     ctx.beginPath();
     ctx.moveTo(ax, ay - thick * 0.3);
@@ -1190,7 +1264,14 @@ function drawToast(ctx, g) {
   ctx.font = '600 23px Georgia, serif';
   const w = ctx.measureText(g.toast.text).width + 88;
   const cx = (VIEW_W - MAP_PANEL_W - 32) / 2;
-  const cy = VIEW_H - 32;
+  let cy = VIEW_H - 32;
+  // Never sit on the exit: if the golden arch is in the toast's
+  // band, the toast moves up under the HUD instead.
+  if (g.view && g.floor) {
+    const exitX = px(g.view, g.floor.exit.x);
+    const exitY = py(g.view, g.floor.exit.y);
+    if (exitY > cy - 84 && Math.abs(exitX - cx) < w / 2 + 60) cy = HUD_H + 36;
+  }
   const danger = g.toast.icon === 'wraith';
   ctx.fillStyle = 'rgba(16, 11, 34, 0.9)';
   ctx.strokeStyle = danger ? 'rgba(255, 92, 92, 0.75)' : 'rgba(245, 197, 96, 0.6)';
@@ -1215,7 +1296,24 @@ function drawToast(ctx, g) {
 }
 
 export function drawScene(ctx, g) {
-  const view = computeView(g.floor, { x: g.player.px, y: g.player.py + 0.3 });
+  const chain = celebration(g);
+  let view;
+  if (chain) {
+    // The camera pulls back as the light chains outward, ending on
+    // the whole floor lit — the maze you crossed, finally visible.
+    const near = computeView(g.floor, { x: g.player.px, y: g.player.py + 0.3 });
+    const far = computeView(g.floor);
+    const k = Math.min(1, g.celebrateT / 1.5);
+    const ease = 1 - Math.pow(1 - k, 2);
+    view = {
+      tile: near.tile + (far.tile - near.tile) * ease,
+      ox: near.ox + (far.ox - near.ox) * ease,
+      oy: near.oy + (far.oy - near.oy) * ease,
+    };
+  } else {
+    const focus = g.camFocus || { x: g.player.px, y: g.player.py + 0.3 };
+    view = computeView(g.floor, focus);
+  }
   g.view = view;
   // Cavern backdrop: a deep gradient in the floor's own glow colour,
   // so the dark around the maze has depth instead of flat black.
@@ -1243,19 +1341,14 @@ export function drawScene(ctx, g) {
   drawItems(ctx, g, view, brightness);
   drawGate(ctx, g, view, brightness);
   drawExit(ctx, g, view);
-  g.wraiths.forEach((wraith, i) => {
-    const d = Math.hypot(wraith.px - g.player.px, wraith.py - g.player.py);
-    if (g.scrollT > 0 || d <= g.lightRadius) drawWraith(ctx, g, view, wraith, 'body', i);
-    else if (d <= g.lightRadius + EYES_RANGE) drawWraith(ctx, g, view, wraith, 'eyes', i);
-  });
   drawParticles(ctx, g, view);
   drawWisp(ctx, g, view);
-  drawFloaters(ctx, g, view);
   // Dust and embers drifting through the light: the air itself is
-  // lit. Positions are hash-fixed, so a frozen frame repeats.
-  driftingEmbers(ctx, g.animT, 34, {
+  // lit. Positions are hash-fixed per floor, so a frozen frame
+  // repeats and no two floors share the same sky.
+  driftingEmbers(ctx, g.animT, 26, {
     x: 20, y: HUD_H + 16, w: VIEW_W - MAP_PANEL_W - 60, h: VIEW_H - HUD_H - 90,
-  });
+  }, g.floorIndex * 17 + 3);
   ctx.restore();
   // Warm light pool around the lantern, darkness gathering beyond it.
   const cx = px(view, g.player.px);
@@ -1267,14 +1360,46 @@ export function drawScene(ctx, g) {
   warm.addColorStop(0.45, 'rgba(255, 186, 100, 0.15)');
   warm.addColorStop(1, 'rgba(255, 176, 92, 0)');
   ctx.fillStyle = warm;
+  // As the chain lights the floor, the lantern's own pool matters
+  // less — the whole maze is becoming the light source.
+  ctx.globalAlpha = chain ? 1 - chain.progress * 0.75 : 1;
   ctx.fillRect(0, HUD_H, VIEW_W - MAP_PANEL_W - 24, VIEW_H - HUD_H);
+  ctx.globalAlpha = 1;
   const fall = ctx.createRadialGradient(cx, cy, view.tile * g.lightRadius * 0.55,
     cx, cy, view.tile * (g.lightRadius + 2.1));
   fall.addColorStop(0, 'rgba(8, 5, 20, 0)');
   fall.addColorStop(0.75, 'rgba(8, 5, 20, 0.34)');
   fall.addColorStop(1, 'rgba(8, 5, 20, 0.62)');
   ctx.fillStyle = fall;
+  ctx.globalAlpha = chain ? 1 - chain.progress * 0.85 : 1;
   ctx.fillRect(0, HUD_H, VIEW_W - MAP_PANEL_W - 24, VIEW_H - HUD_H);
+  ctx.globalAlpha = 1;
+  // Wraiths and floating score draw OVER the light pool, never
+  // under it: danger and reward must not sink behind the glow.
+  // During the celebration the wraiths dissolve as the chain of
+  // light reaches them.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(8, HUD_H + 4, VIEW_W - MAP_PANEL_W - 32, VIEW_H - HUD_H - 12);
+  ctx.clip();
+  g.wraiths.forEach((wraith, i) => {
+    const d = Math.hypot(wraith.px - g.player.px, wraith.py - g.player.py);
+    if (chain) {
+      const wd = chain.field.get(cellKey(Math.round(wraith.px),
+        Math.round(wraith.py))) ?? 999;
+      const fade = Math.max(0, Math.min(1, (wd - chain.wave) / 6));
+      if (fade <= 0) return;
+      ctx.globalAlpha = fade;
+      drawWraith(ctx, g, view, wraith, 'body', i);
+      ctx.globalAlpha = 1;
+    } else if (g.scrollT > 0 || d <= g.lightRadius) {
+      drawWraith(ctx, g, view, wraith, 'body', i);
+    } else if (d <= g.lightRadius + EYES_RANGE) {
+      drawWraith(ctx, g, view, wraith, 'eyes', i);
+    }
+  });
+  drawFloaters(ctx, g, view);
+  ctx.restore();
   // Danger vignette: the edges of the world pulse red while hunted.
   if (g.danger > 0) {
     const pulse = 0.72 + 0.28 * Math.sin(g.animT * 6.5);
@@ -1356,21 +1481,24 @@ function breakdownRows(ctx, rows, top) {
   return top + rows.length * 35;
 }
 
-// Drifting embers for the title and victory screens. Positions come
-// from a fixed hash so a frozen frame is always the same frame.
-function driftingEmbers(ctx, t, count, area) {
+// Drifting embers: real motes of fire, not dust — a bright core in
+// a warm glow, a few with sparkle points. Positions come from a
+// fixed hash seeded per floor/screen, so a frozen frame repeats
+// exactly and no two screenshots share the same sky.
+function driftingEmbers(ctx, t, count, area, seed = 0) {
   for (let i = 0; i < count; i++) {
-    const hx = cellHash(i * 7 + 1, 13);
-    const hy = cellHash(i * 11 + 3, 29);
+    const hx = cellHash(i * 7 + 1 + seed * 31, 13 + seed * 7);
+    const hy = cellHash(i * 11 + 3 + seed * 17, 29 + seed * 5);
     const speed = 0.014 + hx * 0.02;
     const yy = area.y + ((hy - t * speed) % 1 + 1) % 1 * area.h;
-    const xx = area.x + hx * area.w + Math.sin(t * 0.9 + i * 1.7) * 14;
-    const tw = 0.4 + 0.6 * Math.abs(Math.sin(t * 1.6 + i * 2.3));
-    glowDot(ctx, xx, yy, 9 + hx * 10, '255, 184, 77', 0.35 * tw);
-    ctx.fillStyle = 'rgba(255, 214, 140, ' + (0.85 * tw).toFixed(3) + ')';
+    const xx = area.x + hx * area.w + Math.sin(t * 0.9 + i * 1.7 + seed) * 14;
+    const tw = 0.45 + 0.55 * Math.abs(Math.sin(t * 1.6 + i * 2.3 + seed * 0.7));
+    glowDot(ctx, xx, yy, 13 + hx * 15, '255, 184, 77', 0.5 * tw);
+    ctx.fillStyle = 'rgba(255, 222, 158, ' + (0.95 * tw).toFixed(3) + ')';
     ctx.beginPath();
-    ctx.arc(xx, yy, 1.6 + hx * 1.8, 0, Math.PI * 2);
+    ctx.arc(xx, yy, 2.1 + hx * 2.4, 0, Math.PI * 2);
     ctx.fill();
+    if (i % 4 === 0) sparkle(ctx, xx, yy, 7 + hx * 6, 0.5 * tw);
   }
 }
 
@@ -1390,7 +1518,7 @@ export function drawTitle(ctx, g) {
   veil.addColorStop(1, 'rgba(10, 7, 24, 0.9)');
   ctx.fillStyle = veil;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  driftingEmbers(ctx, g.animT, 42, { x: 60, y: 30, w: VIEW_W - 120, h: VIEW_H - 60 });
+  driftingEmbers(ctx, g.animT, 42, { x: 60, y: 30, w: VIEW_W - 120, h: VIEW_H - 60 }, 5);
 
   // The lantern itself, hanging over its own name.
   drawLantern(ctx, VIEW_W / 2, 104, 92, g.animT, 1, Math.sin(g.animT * 0.9) * 0.05);
@@ -1468,8 +1596,32 @@ export function drawTitle(ctx, g) {
 
 export function drawCard(ctx, g) {
   drawScene(ctx, g);
-  ctx.fillStyle = 'rgba(10, 7, 24, 0.55)';
+  const chain = celebration(g);
+  const cardDelay = g.screen === 'victory' ? 1.05
+    : g.screen === 'floorClear' ? 0.85 : 0;
+  const ct = g.celebrateT ?? 99;
+  if (chain && ct < cardDelay) {
+    // First the moment, then the tally: the title hangs over the
+    // maze while light chains through it, and only once the wave
+    // has run does the score card rise.
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, ct / 0.5);
+    ctx.shadowColor = 'rgba(255, 176, 92, 0.7)';
+    ctx.shadowBlur = 28;
+    centreText(ctx, g.screen === 'victory' ? 'THE LAST EMBER IS LIT' : 'Floor lit!',
+      118, '700 56px Georgia, serif', '#ffe9a8');
+    ctx.restore();
+    return;
+  }
+  const cardIn = chain ? Math.min(1, (ct - cardDelay) / 0.55) : 1;
+  // Victory veil stays light: the fully lit maze is the backdrop
+  // the card is celebrating, not something to hide.
+  ctx.fillStyle = 'rgba(10, 7, 24, '
+    + ((g.screen === 'victory' ? 0.36 : 0.55) * cardIn).toFixed(3) + ')';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  ctx.save();
+  ctx.globalAlpha = cardIn;
+  ctx.translate(0, (1 - cardIn) * 26);
   const b = g.breakdown || {};
   if (g.screen === 'pause') {
     panel(ctx, 540, 310);
@@ -1479,13 +1631,14 @@ export function drawCard(ctx, g) {
       'italic 21px Georgia, serif', DIM);
     centreText(ctx, 'P or Enter to keep walking · R twice to restart the run',
       VIEW_H / 2 + 96, '600 18px system-ui, sans-serif');
+    ctx.restore();
     return;
   }
   if (g.screen === 'floorClear') {
-    driftingEmbers(ctx, g.animT, 30, { x: 40, y: 30, w: VIEW_W - 80, h: VIEW_H - 60 });
+    driftingEmbers(ctx, g.animT, 30, { x: 40, y: 30, w: VIEW_W - 80, h: VIEW_H - 60 }, 101);
     panel(ctx, 640, 460);
     driftingEmbers(ctx, g.animT, 10,
-      { x: VIEW_W / 2 - 280, y: VIEW_H / 2 - 222, w: 560, h: 56 });
+      { x: VIEW_W / 2 - 280, y: VIEW_H / 2 - 222, w: 560, h: 56 }, 102);
     centreText(ctx, 'Floor lit!', VIEW_H / 2 - 172, '700 54px Georgia, serif', '#ffe9a8');
     centreText(ctx, g.floor.spec.name + ' is behind you. One heart mended.',
       VIEW_H / 2 - 116, 'italic 20px Georgia, serif', DIM);
@@ -1498,33 +1651,39 @@ export function drawCard(ctx, g) {
     ], VIEW_H / 2 - 60);
     centreText(ctx, 'Enter — down to floor ' + (g.floorIndex + 2), end + 46,
       '700 25px Georgia, serif', GOLD);
+    ctx.restore();
     return;
   }
   if (g.screen === 'victory') {
     // Embers celebrate around the card and over its title — never
     // across the score table, which must stay clean to read.
-    driftingEmbers(ctx, g.animT, 36, { x: 40, y: 30, w: VIEW_W - 80, h: VIEW_H - 60 });
+    driftingEmbers(ctx, g.animT, 36, { x: 40, y: 30, w: VIEW_W - 80, h: VIEW_H - 60 }, 202);
     panel(ctx, 680, 530);
     driftingEmbers(ctx, g.animT, 12,
-      { x: VIEW_W / 2 - 300, y: VIEW_H / 2 - 258, w: 600, h: 64 });
-    drawLantern(ctx, VIEW_W / 2 - 288, VIEW_H / 2 - 192, 52, g.animT, 1, 0);
-    drawLantern(ctx, VIEW_W / 2 + 288, VIEW_H / 2 - 192, 52, g.animT + 2, -1, 0);
+      { x: VIEW_W / 2 - 300, y: VIEW_H / 2 - 258, w: 600, h: 64 }, 203);
+    // Medallion lanterns flank the title with clear air between:
+    // smaller, further out, and the title a step down in size, so
+    // no glass ever collides with a letter.
+    drawLantern(ctx, VIEW_W / 2 - 296, VIEW_H / 2 - 198, 42, g.animT, 1, 0);
+    drawLantern(ctx, VIEW_W / 2 + 296, VIEW_H / 2 - 198, 42, g.animT + 2, -1, 0);
     ctx.save();
     ctx.shadowColor = 'rgba(255, 176, 92, 0.55)';
     ctx.shadowBlur = 22;
     centreText(ctx, 'THE LAST EMBER IS LIT', VIEW_H / 2 - 200,
-      '700 43px Georgia, serif', '#ffe9a8');
+      '700 39px Georgia, serif', '#ffe9a8');
     ctx.restore();
     centreText(ctx, 'Five floors, one small lantern, all the way out.',
-      VIEW_H / 2 - 148, 'italic 21px Georgia, serif', DIM);
+      VIEW_H / 2 - 152, 'italic 21px Georgia, serif', DIM);
+    // Run statistics on their own line, apart from the points:
+    // time and steps describe the journey, they are not score rows.
+    centreText(ctx, 'Time ' + formatTime(g.elapsed) + '  ·  ' + g.steps + ' steps',
+      VIEW_H / 2 - 118, '600 17px system-ui, sans-serif', DIM);
     const end = breakdownRows(ctx, [
-      ['Time', formatTime(g.elapsed)],
-      ['Steps', String(g.steps)],
       ['Ember shards', '+' + b.shards],
       ['Fireflies', '+' + b.fireflies],
       ['Floor bonuses', '+' + b.floorBonus],
       ['Time bonuses', '+' + b.timeBonus],
-    ], VIEW_H / 2 - 104);
+    ], VIEW_H / 2 - 70);
     ctx.strokeStyle = 'rgba(245, 197, 96, 0.5)';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -1538,9 +1697,9 @@ export function drawCard(ctx, g) {
     centreText(ctx, String(g.score), end + 72, '700 54px Georgia, serif', '#ffe9a8');
     ctx.restore();
     const pulse = 0.72 + 0.28 * Math.sin(g.animT * 2.4);
-    ctx.globalAlpha = pulse;
+    ctx.globalAlpha = cardIn * pulse;
     centreText(ctx, 'Enter — light it again', end + 122, '700 24px Georgia, serif', GOLD);
-    ctx.globalAlpha = 1;
+    ctx.restore();
     return;
   }
   if (g.screen === 'gameOver') {
@@ -1576,12 +1735,13 @@ export function drawCard(ctx, g) {
       '700 46px Georgia, serif', '#fda4af');
     centreText(ctx, 'The wraiths keep floor ' + (g.floorIndex + 1) + ' tonight.',
       VIEW_H / 2 - 2, 'italic 20px Georgia, serif', DIM);
+    centreText(ctx, 'Time ' + formatTime(g.elapsed) + '  ·  ' + g.steps + ' steps',
+      VIEW_H / 2 + 30, '600 17px system-ui, sans-serif', DIM);
     const end = breakdownRows(ctx, [
-      ['Time', formatTime(g.elapsed)],
-      ['Steps', String(g.steps)],
       ['Score', String(g.score)],
-    ], VIEW_H / 2 + 48);
+    ], VIEW_H / 2 + 72);
     centreText(ctx, 'Enter — try again from floor 1', end + 52,
       '700 24px Georgia, serif', GOLD);
   }
+  ctx.restore();
 }

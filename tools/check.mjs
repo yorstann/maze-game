@@ -13,7 +13,7 @@ import { cellKey, distanceField, findPath } from '../game/src/pathfind.js';
 import { floorSeed, makeRng } from '../game/src/random.js';
 import { makePlayer, updatePlayer } from '../game/src/player.js';
 import { makeWraith, updateWraiths } from '../game/src/wraiths.js';
-import { formatTime } from '../game/src/render.js';
+import { celebration, formatTime } from '../game/src/render.js';
 import { goalSteps } from '../game/src/minimap.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -129,10 +129,13 @@ for (let seed = 1; seed <= 40; seed++) {
     floor: { gate: { open: false } }, hasKey: false, shardsHeld: 1,
     screen: 'play', ...over,
   });
-  check('goal: key active first',
-    states(gated({})) === 'key:active gate:waiting shards:waiting exit:waiting');
+  // Shards are a parallel objective: active from the start, even
+  // while the key is still missing — the checklist must not claim
+  // an order the game does not enforce.
+  check('goal: key active first, shards active alongside',
+    states(gated({})) === 'key:active gate:waiting shards:active exit:waiting');
   check('goal: gate active with key held',
-    states(gated({ hasKey: true })) === 'key:done gate:active shards:waiting exit:waiting');
+    states(gated({ hasKey: true })) === 'key:done gate:active shards:active exit:waiting');
   check('goal: shards active once gate open',
     states(gated({ floor: { gate: { open: true } }, shardsHeld: 2 }))
       === 'key:done gate:done shards:active exit:waiting');
@@ -151,6 +154,27 @@ for (let seed = 1; seed <= 40; seed++) {
   check('last floor walls are not gold', last.wall[2] > last.wall[0]);
   check('last floor ground is not gold',
     last.floorA[2] > last.floorA[0] && last.floorB[2] > last.floorB[0]);
+}
+
+// ---- the chain-lighting wave covers the whole floor ----
+{
+  const floor = buildFloor(FLOORS[4], floorSeed(7, 4));
+  floor.gate.open = true;
+  const g = {
+    floor, screen: 'victory', celebrateT: 0,
+    player: { x: floor.exit.x, y: floor.exit.y },
+  };
+  const start = celebration(g);
+  check('chain field reaches every cell', start.field.size === floor.cols * floor.rows);
+  check('chain wave starts at the lantern', start.wave === 0);
+  g.celebrateT = start.dur / 2;
+  const mid = celebration(g);
+  check('chain wave advances mid-celebration', mid.wave > 0 && mid.wave < mid.max);
+  g.celebrateT = start.dur + 1;
+  const done = celebration(g);
+  check('chain wave lights the whole maze', done.wave >= done.max && done.progress === 1);
+  g.celebrateT = null;
+  check('no celebration, no chain', celebration(g) === null);
 }
 
 // ---- small pure helpers ----

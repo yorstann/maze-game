@@ -118,7 +118,7 @@ function posePlay(g, helpers) {
   revealAround(g, staged.x, staged.y, g.lightRadius + 0.5);
   stageTrail(g);
   stageBurst(g, staged.x, staged.y, '#ffc46b', 14);
-  g.floaters = [{ x: staged.x + 0.58, y: staged.y - 0.55, text: '+100', color: '#ffd97a', life: 0.95 }];
+  g.floaters = [{ x: staged.x + 0.92, y: staged.y - 0.92, text: '+100', color: '#ffd97a', life: 0.95 }];
   helpers.showToast('A wraith is hunting you — run!', 99, 'wraith');
   g.screen = 'play';
 }
@@ -153,16 +153,31 @@ function poseGate(g, helpers) {
   }
   placePlayer(g, stand.x, stand.y);
   g.player.facing = farSide.x >= stand.x ? 1 : -1;
-  for (const [key, d] of distFromStart) {
-    if (d <= 26) g.explored.add(key);
+  // Frame the plug, not the player: camera centred between the
+  // lantern and the far side, so the gate sits mid-corridor with
+  // the shut passage and the corridor beyond it both in view.
+  g.camFocus = {
+    x: (stand.x + farSide.x) / 2 + 0.4,
+    y: (stand.y + farSide.y) / 2 - 0.3,
+  };
+  // The route actually walked from the entrance connects the map:
+  // explored ground is one journey, not two islands.
+  const walked = findPath(floor.cols, floor.rows,
+    (x, y, dir) => canStep(floor, x, y, dir),
+    floor.start.x, floor.start.y, stand.x, stand.y);
+  if (walked) {
+    for (const cell of walked) revealAround(g, cell.x, cell.y, 1.2);
   }
   revealAround(g, stand.x, stand.y, g.lightRadius + 0.5);
   revealAround(g, nearSide.x, nearSide.y, 1.6);
+  // The corridor beyond the bars, lit in memory so the gate reads
+  // as the only way through to somewhere real.
+  revealAround(g, farSide.x, farSide.y, 2.9);
   if (floor.key) revealAround(g, floor.key.x, floor.key.y, 1.6);
   revealAround(g, floor.exit.x, floor.exit.y, 1.6);
   // The guarded shard glints beyond the bars: what the gate protects.
   for (const shard of floor.shards) {
-    if (shard.guarded) revealAround(g, shard.x, shard.y, 1.6);
+    if (shard.guarded) revealAround(g, shard.x, shard.y, 2.2);
   }
   stageTrail(g);
   for (const shard of floor.shards) if (!shard.guarded) shard.taken = true;
@@ -170,7 +185,7 @@ function poseGate(g, helpers) {
   g.hasKey = false;
   takeFireflies(g, 4);
   g.elapsed = 96;
-  g.steps = 64;
+  g.steps = 96; // the walked route to the gate is ~90 steps
   g.score = 300; // 2 shards (200) + 4 fireflies (100)
   g.hearts = 3;
   g.danger = 0;
@@ -267,7 +282,9 @@ function poseDeep(g, helpers) {
   g.screen = 'play';
 }
 
-// PAYOFF: out the golden door, ember confetti, the full tally.
+// PAYOFF: out the golden door, the whole maze chain-lit behind the
+// tally card, ember confetti. Frozen just after the card rises:
+// the wave has run the corridors and the lit maze frames the score.
 function poseVictory(g, helpers) {
   helpers.startFloor(FLOORS.length - 1);
   for (let y = 0; y < g.floor.rows; y++) {
@@ -287,6 +304,7 @@ function poseVictory(g, helpers) {
   g.score = 3840; // 1500 + 250 + 1250 + 840
   g.breakdown = { ...g.totals };
   g.danger = 0;
+  g.celebrateT = 1.65; // card risen, wave still running the far corridors
   stageBurst(g, g.floor.exit.x, g.floor.exit.y - 0.5, '#ffc46b', 22, 0.9);
   stageBurst(g, g.floor.exit.x, g.floor.exit.y - 0.5, '#bef264', 14, 0.7);
   g.screen = 'victory';
