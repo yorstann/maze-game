@@ -373,11 +373,13 @@ function drawExit(ctx, g, view) {
   ctx.lineTo(x + tile * 0.28, y + tile * 0.42);
   ctx.closePath();
   ctx.fill();
-  // One pill, always in the same place above the arch, always in the
-  // same order: EXIT first, then what it still needs.
-  label(ctx, ready ? 'EXIT OPEN — GO!'
-    : 'EXIT · ' + g.shardsHeld + '/' + SHARDS_PER_FLOOR + ' SHARDS',
-  x, y - tile * 0.92, ready ? '#ffe9a8' : DIM);
+  // One pill above the arch — but never on the victory/floor-clear
+  // card screens, where world labels only fight the tally text.
+  if (g.screen !== 'victory' && g.screen !== 'floorClear') {
+    label(ctx, ready ? 'EXIT OPEN — GO!'
+      : 'EXIT · ' + g.shardsHeld + '/' + SHARDS_PER_FLOOR + ' SHARDS',
+    x, y - tile * 0.92, ready ? '#ffe9a8' : DIM);
+  }
 }
 
 function drawGate(ctx, g, view, brightness) {
@@ -417,10 +419,11 @@ function drawGate(ctx, g, view, brightness) {
     ctx.strokeStyle = 'rgba(221, 208, 255, 0.4)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
-    // Jambs reaching past the cell edge into the flanking walls.
+    // Jambs reaching well past the cell edge, buried in the
+    // flanking walls so the gate is part of the masonry.
     ctx.beginPath();
-    ctx.roundRect(side * (w / 2) - tile * 0.05, -h / 2 - tile * 0.14,
-      tile * 0.16, h + tile * 0.28, 3);
+    ctx.roundRect(side * (w / 2) - tile * 0.08, -h / 2 - tile * 0.32,
+      tile * 0.24, h + tile * 0.64, 3);
     ctx.fill();
     ctx.stroke();
   }
@@ -496,14 +499,9 @@ export function drawLantern(ctx, x, y, tile, t, facing = 1, lean = 0, mood = 'ca
   const bob = Math.sin(t * 2.6) * tile * 0.045;
   const cy = y + bob;
   const flicker = 1 + Math.sin(t * 11) * 0.03 + Math.sin(t * 23 + 1.7) * 0.02;
-  // White-warm halo: brighter and paler than any shard, key, or exit.
-  glowDot(ctx, x, cy, tile * 2.0 * flicker, '255, 238, 196', 0.5);
-  glowDot(ctx, x, cy, tile * 1.15 * flicker, '255, 252, 238', 0.85);
-  ctx.strokeStyle = 'rgba(255, 248, 225, 0.4)';
-  ctx.lineWidth = Math.max(1.6, tile * 0.035);
-  ctx.beginPath();
-  ctx.arc(x, cy, tile * 0.78 * flicker, 0, Math.PI * 2);
-  ctx.stroke();
+  // Warm halo only — no white ring around the lantern.
+  glowDot(ctx, x, cy, tile * 1.7 * flicker, '255, 176, 84', 0.42);
+  glowDot(ctx, x, cy, tile * 0.95 * flicker, '255, 205, 120', 0.55);
   // Soft shadow on the floor tiles.
   ctx.fillStyle = 'rgba(6, 4, 16, 0.45)';
   ctx.beginPath();
@@ -706,7 +704,7 @@ const WRAITH_LOOKS = [
 
 export function drawWraithFigure(ctx, x, y, tile, t, hunting, wobble = 0, variant = 0) {
   const look = WRAITH_LOOKS[Math.abs(variant) % WRAITH_LOOKS.length];
-  const r = tile * 0.38 * look.scale;
+  const r = tile * 0.49 * look.scale; // 1.3x: danger must loom
   const cy = y + Math.sin(t * 2.2 + wobble) * tile * 0.05;
   // A cold red aura, strong enough that the wraith never sinks
   // behind the lantern's warm pool — danger must stay readable.
@@ -740,9 +738,10 @@ export function drawWraithFigure(ctx, x, y, tile, t, hunting, wobble = 0, varian
   }
   ctx.closePath();
   ctx.fill();
-  // Torn patches and a lighter rim on the hood.
-  ctx.strokeStyle = 'rgba(255, 150, 160, 0.4)';
-  ctx.lineWidth = Math.max(1.6, tile * 0.04);
+  // Bright red rim light on the hood, so the silhouette cuts
+  // against the dark even at the light's edge.
+  ctx.strokeStyle = hunting ? 'rgba(255, 64, 72, 0.95)' : 'rgba(255, 120, 130, 0.65)';
+  ctx.lineWidth = Math.max(2.2, tile * 0.055);
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.arc(0, -r * 0.42, r * 0.78, Math.PI * 1.12, Math.PI * 1.62);
@@ -763,10 +762,10 @@ export function drawWraithFigure(ctx, x, y, tile, t, hunting, wobble = 0, varian
   for (const side of [-1, 1]) {
     const ex = side * r * 0.3;
     const ey = -r * 0.52;
-    glowDot(ctx, ex, ey, r * 0.36, look.eyeGlow, 0.7);
+    glowDot(ctx, ex, ey, r * 0.44, look.eyeGlow, 0.9);
     ctx.fillStyle = '#fff1f2';
     ctx.beginPath();
-    ctx.ellipse(ex, ey, r * 0.13, r * 0.17, side * 0.25, 0, Math.PI * 2);
+    ctx.ellipse(ex, ey, r * 0.155, r * 0.2, side * 0.25, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = look.eye;
     ctx.beginPath();
@@ -865,14 +864,13 @@ function drawMaze(ctx, g, view) {
     }
     if (g.scrollT > 0) return 0.94;
     const d = Math.hypot(x - player.px, y - player.py);
-    const lit = Math.max(0, Math.min(1, 1.1 - d / (light + 0.45)));
+    // Hard falloff: full light inside ~2 tiles, near-pure black by
+    // 3.5–4 — no grey-brown fog ring, no far grid showing through.
+    const lit = Math.max(0, Math.min(1, 1.02 - d / (light * 0.78)));
     const smooth = lit * lit * (3 - 2 * lit);
-    // v4 contrast: one hot pool of light, then a fast fall into
-    // near-black. Memory is a whisper (0.15), not a second map —
-    // the judge must see darkness with a lantern in it.
-    if (smooth > 0.22) return 0.22 + smooth * 0.78;
-    if (explored.has(cellKey(x, y))) return 0.15; // remembered, barely there
-    return smooth * 0.7;
+    if (smooth > 0.3) return 0.3 + smooth * 0.7;
+    if (explored.has(cellKey(x, y))) return 0.07; // memory: a whisper
+    return smooth * 0.35;
   };
   // How much warm lantern light touches a cell, 0..1 — used to tint
   // stone toward amber near the flame and leave it cold far away.
@@ -885,7 +883,7 @@ function drawMaze(ctx, g, view) {
     }
     if (g.scrollT > 0) return 0.35;
     const d = Math.hypot(x - player.px, y - player.py);
-    return Math.max(0, Math.min(1, 1.05 - d / (light + 0.4)));
+    return Math.max(0, Math.min(1, 1.0 - d / (light * 0.72)));
   };
 
   // Floor: one continuous stone surface, not a checkerboard of
@@ -901,14 +899,12 @@ function drawMaze(ctx, g, view) {
       const other = (x + y) % 2 === 0 ? pal.floorB : pal.floorA;
       const base = mix(own, other, 0.34);
       const shade = 0.94 + cellHash(x, y) * 0.12;
-      // Wet-stone sheen: floor near the flame warms and brightens
-      // like light pooling on damp flagstones. Lit corridor must
-      // clearly outshine the walls around it, so the walkable
-      // ground gets an extra lift the masonry never does.
-      const warmFloor = mix(base, [228, 164, 102], warmth(x, y) * 0.48);
+      // Floor stays MUCH darker than the walls: dark warm stone the
+      // bright masonry stands on, so path vs wall reads at a glance.
+      const warmFloor = mix(base, [196, 116, 52], warmth(x, y) * 0.42);
       const lifted = warmFloor.map((c) => Math.min(255,
-        c + Math.max(0, b - 0.45) * 52));
-      const rgb = mix([13, 10, 30], lifted, Math.min(1, b * shade + 0.14));
+        c * 0.62 + Math.max(0, b - 0.55) * 26));
+      const rgb = mix([5, 3, 10], lifted, Math.min(1, b * shade * 0.92));
       ctx.fillStyle = rgba(rgb, 1);
       const left = view.ox + x * tile;
       const top = view.oy + y * tile;
@@ -950,61 +946,54 @@ function drawMaze(ctx, g, view) {
       }
     }
   }
-  // Masonry, not sticks: square-capped bands extended past every
-  // corner so runs join into one wall, a darker stone body, brick
-  // joints ticked along each run, and a thin lit arris on top.
+  // Solid masonry: ONE opaque band per run, square ends extended
+  // past corners so runs join seamlessly. No alpha, no segment
+  // ticks, no corner posts, no offset double-shadow — the debug
+  // grid look dies here. Brightness lives in the COLOUR (dark
+  // stone far away, lit stone near the flame), never in opacity.
   ctx.lineCap = 'square';
-  const thick = Math.max(4.5, tile * 0.25);
+  const thick = Math.max(6, tile * 0.34);
   const extend = (x1, y1, x2, y2, by) => {
     const dx = Math.sign(x2 - x1);
     const dy = Math.sign(y2 - y1);
     return [x1 - dx * by, y1 - dy * by, x2 + dx * by, y2 + dy * by];
   };
-  // Shadows fall AWAY from the lantern: each wall throws its shade
-  // along the ray from the flame through the stone, longer the
-  // closer the wall stands to the light. This one pass is what
-  // turns flat bars into masonry in a dark room.
   const lampX = px(view, player.px);
   const lampY = py(view, player.py);
+  const wallColour = (b, segWarm) => {
+    const dark = pal.wallDark.map((c) => Math.round(c * 0.22));
+    const litStone = mix(pal.wallDark, pal.wall, 0.25 + Math.min(1, b) * 0.75);
+    return mix(mix(dark, litStone, Math.min(1, b * 1.15)),
+      [255, 170, 84], segWarm * 0.2);
+  };
+  // One short shadow, straight down, hugging the wall base.
   for (const [x1, y1, x2, y2, b] of segments) {
+    if (b < 0.25) continue;
     const [ax, ay, bx, by] = extend(x1, y1, x2, y2, thick * 0.5);
-    const mx = (x1 + x2) / 2 - lampX;
-    const my = (y1 + y2) / 2 - lampY;
-    const dist = Math.max(1, Math.hypot(mx, my));
-    const throwLen = thick * (0.35 + Math.max(0, 1 - dist / (tile * (light + 1))) * 1.15);
-    const sx = (mx / dist) * throwLen;
-    const sy = (my / dist) * throwLen + thick * 0.18;
-    ctx.strokeStyle = 'rgba(4, 2, 12, ' + (0.62 * b).toFixed(3) + ')';
-    ctx.lineWidth = thick * 1.04;
+    ctx.strokeStyle = 'rgba(3, 2, 8, ' + (0.45 * b).toFixed(3) + ')';
+    ctx.lineWidth = thick;
     ctx.beginPath();
-    ctx.moveTo(ax + sx, ay + sy);
-    ctx.lineTo(bx + sx, by + sy);
+    ctx.moveTo(ax, ay + thick * 0.24);
+    ctx.lineTo(bx, by + thick * 0.24);
     ctx.stroke();
   }
+  // The wall body: opaque, continuous.
   for (const [x1, y1, x2, y2, b] of segments) {
-    const [ax, ay, bx, by] = extend(x1, y1, x2, y2, thick * 0.62);
-    // Stone near the flame catches amber; far stone stays cold.
-    // The body stays darker than lit corridor floor: walls are the
-    // dark frame, the path is the bright ribbon inside it.
+    const [ax, ay, bx, by] = extend(x1, y1, x2, y2, thick * 0.5);
     const segDist = Math.hypot((x1 + x2) / 2 - lampX, (y1 + y2) / 2 - lampY) / tile;
     const segWarm = chain ? warmth(Math.round((x1 - view.ox) / tile),
       Math.round((y1 - view.oy) / tile))
-      : g.scrollT > 0 ? 0.3
-        : Math.max(0, Math.min(1, 1.05 - segDist / (light + 0.4)));
-    // v4: remembered walls sink toward black; only lit stone shows
-    // its colour. Alpha follows brightness with no bright floor.
-    const body = mix(mix(pal.wallDark, pal.wall, 0.02 + Math.pow(Math.min(1, b), 1.6) * 0.6),
-      [255, 196, 120], segWarm * 0.22);
-    ctx.strokeStyle = rgba(body, 0.1 + b * 0.9);
+      : g.scrollT > 0 ? 0.25
+        : Math.max(0, Math.min(1, 1.0 - segDist / (light * 0.72)));
+    ctx.strokeStyle = rgba(wallColour(b, segWarm), 1);
     ctx.lineWidth = thick;
     ctx.beginPath();
     ctx.moveTo(ax, ay);
     ctx.lineTo(bx, by);
     ctx.stroke();
   }
-  // Corner stones: a filled block at every wall junction, so runs
-  // meet as one continuous wall instead of scattered fence pieces
-  // with gaps at the corners.
+  // Corner fill in the SAME colour and thickness as the runs, so
+  // junctions vanish into one wall instead of reading as posts.
   const corners = new Map();
   for (const [x1, y1, x2, y2, b] of segments) {
     for (const [cx, cy] of [[x1, y1], [x2, y2]]) {
@@ -1014,44 +1003,22 @@ function drawMaze(ctx, g, view) {
     }
   }
   for (const [cx, cy, b] of corners.values()) {
-    const body = mix(pal.wallDark, pal.wall, 0.05 + Math.min(1, b) * 0.52);
-    ctx.fillStyle = rgba(body, 0.3 + b * 0.7);
-    ctx.beginPath();
-    ctx.roundRect(cx - thick * 0.56, cy - thick * 0.56,
-      thick * 1.12, thick * 1.12, thick * 0.22);
-    ctx.fill();
+    ctx.fillStyle = rgba(wallColour(b, 0), 1);
+    ctx.fillRect(cx - thick / 2, cy - thick / 2, thick, thick);
   }
-  // Brick joints: short dark ticks across the band, offset per run
-  // by a fixed hash so the courses do not line up like graph paper.
+  // Lit top edge: one bright arris along the upper side of every
+  // run (left side for verticals) — light from above, stone below.
   for (const [x1, y1, x2, y2, b] of segments) {
-    if (b < 0.3) continue;
-    const horizontal = y1 === y2;
-    const joints = 3;
-    ctx.strokeStyle = 'rgba(10, 7, 24, ' + (0.28 * b).toFixed(3) + ')';
-    ctx.lineWidth = Math.max(1.2, thick * 0.16);
-    for (let i = 1; i < joints; i++) {
-      const f = i / joints + (cellHash(Math.round(x1), Math.round(y1)) - 0.5) * 0.08;
-      const jx = x1 + (x2 - x1) * f;
-      const jy = y1 + (y2 - y1) * f;
-      ctx.beginPath();
-      if (horizontal) {
-        ctx.moveTo(jx, jy - thick * 0.42);
-        ctx.lineTo(jx, jy + thick * 0.42);
-      } else {
-        ctx.moveTo(jx - thick * 0.42, jy);
-        ctx.lineTo(jx + thick * 0.42, jy);
-      }
-      ctx.stroke();
-    }
-  }
-  for (const [x1, y1, x2, y2, b] of segments) {
-    if (b < 0.4) continue;
+    if (b < 0.35) continue;
     const [ax, ay, bx, by] = extend(x1, y1, x2, y2, thick * 0.5);
-    ctx.strokeStyle = 'rgba(255, 244, 214, ' + (0.18 * b).toFixed(3) + ')';
-    ctx.lineWidth = Math.max(1.4, thick * 0.26);
+    const horizontal = y1 === y2;
+    const ox = horizontal ? 0 : -thick * 0.34;
+    const oy = horizontal ? -thick * 0.34 : 0;
+    ctx.strokeStyle = 'rgba(255, 240, 210, ' + (0.5 * b).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(1.6, thick * 0.2);
     ctx.beginPath();
-    ctx.moveTo(ax, ay - thick * 0.3);
-    ctx.lineTo(bx, by - thick * 0.3);
+    ctx.moveTo(ax + ox, ay + oy);
+    ctx.lineTo(bx + ox, by + oy);
     ctx.stroke();
   }
   ctx.lineCap = 'round';
@@ -1162,7 +1129,7 @@ function drawHud(ctx, g) {
   ctx.beginPath();
   ctx.rect(0, 0, 380, HUD_H);
   ctx.clip();
-  drawLantern(ctx, 31, HUD_H / 2 + 2, 36, g.animT, 1, 0);
+  drawLantern(ctx, 38, HUD_H / 2 + 2, 34, g.animT, 1, 0);
   ctx.restore();
   ctx.fillStyle = '#ffe9a8';
   ctx.font = '700 19px Georgia, serif';
@@ -1269,14 +1236,9 @@ function drawToast(ctx, g) {
   ctx.font = '600 23px Georgia, serif';
   const w = ctx.measureText(g.toast.text).width + 88;
   const cx = (VIEW_W - MAP_PANEL_W - 32) / 2;
-  let cy = VIEW_H - 32;
-  // Never sit on the exit: if the golden arch is in the toast's
-  // band, the toast moves up under the HUD instead.
-  if (g.view && g.floor) {
-    const exitX = px(g.view, g.floor.exit.x);
-    const exitY = py(g.view, g.floor.exit.y);
-    if (exitY > cy - 84 && Math.abs(exitX - cx) < w / 2 + 60) cy = HUD_H + 36;
-  }
+  // One home for every toast: centred just under the HUD, always
+  // fully inside the frame — never clipped at the bottom edge.
+  const cy = HUD_H + 38;
   const danger = g.toast.icon === 'wraith';
   ctx.fillStyle = 'rgba(16, 11, 34, 0.9)';
   ctx.strokeStyle = danger ? 'rgba(255, 92, 92, 0.75)' : 'rgba(245, 197, 96, 0.6)';
@@ -1326,9 +1288,9 @@ export function drawScene(ctx, g) {
   const cave = ctx.createRadialGradient(
     px(view, g.player.px), py(view, g.player.py), 60,
     VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.72);
-  cave.addColorStop(0, 'rgba(' + pal.glow + ', 0.13)');
-  cave.addColorStop(0.45, '#16102e');
-  cave.addColorStop(1, '#0a0718');
+  cave.addColorStop(0, 'rgba(' + pal.glow + ', 0.05)');
+  cave.addColorStop(0.45, '#0a0616');
+  cave.addColorStop(1, '#05030a');
   ctx.fillStyle = cave;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   ctx.save();
@@ -1360,26 +1322,26 @@ export function drawScene(ctx, g) {
   const cy = py(view, g.player.py);
   const flicker = 1 + Math.sin(g.animT * 11) * 0.02 + Math.sin(g.animT * 23 + 1.7) * 0.014;
   const warm = ctx.createRadialGradient(cx, cy, 0, cx, cy,
-    view.tile * g.lightRadius * flicker);
-  // v4: a hot core at the flame, cooling outward — the pool reads
-  // as firelight, not a beige wash.
-  warm.addColorStop(0, 'rgba(255, 224, 160, 0.46)');
-  warm.addColorStop(0.28, 'rgba(255, 199, 112, 0.30)');
-  warm.addColorStop(0.62, 'rgba(255, 176, 92, 0.13)');
-  warm.addColorStop(1, 'rgba(255, 176, 92, 0)');
+    view.tile * g.lightRadius * 0.82 * flicker);
+  // Warm orange firelight at the core, gone within ~3 tiles —
+  // never a grey-brown fog wash over the whole frame.
+  warm.addColorStop(0, 'rgba(255, 190, 96, 0.5)');
+  warm.addColorStop(0.3, 'rgba(255, 152, 56, 0.34)');
+  warm.addColorStop(0.65, 'rgba(240, 110, 32, 0.14)');
+  warm.addColorStop(1, 'rgba(240, 110, 32, 0)');
   ctx.fillStyle = warm;
   // As the chain lights the floor, the lantern's own pool matters
   // less — the whole maze is becoming the light source.
   ctx.globalAlpha = chain ? 1 - chain.progress * 0.75 : 1;
   ctx.fillRect(0, HUD_H, VIEW_W - MAP_PANEL_W - 24, VIEW_H - HUD_H);
   ctx.globalAlpha = 1;
-  const fall = ctx.createRadialGradient(cx, cy, view.tile * g.lightRadius * 0.5,
-    cx, cy, view.tile * (g.lightRadius + 1.9));
-  // v4: darkness closes in hard past the pool's edge.
-  fall.addColorStop(0, 'rgba(6, 4, 16, 0)');
-  fall.addColorStop(0.62, 'rgba(6, 4, 16, 0.42)');
-  fall.addColorStop(0.85, 'rgba(6, 4, 16, 0.72)');
-  fall.addColorStop(1, 'rgba(6, 4, 16, 0.88)');
+  const fall = ctx.createRadialGradient(cx, cy, view.tile * g.lightRadius * 0.34,
+    cx, cy, view.tile * (g.lightRadius * 0.86 + 0.6));
+  // Darkness closes to near-pure black (#05030A) by 3.5–4 tiles.
+  fall.addColorStop(0, 'rgba(5, 3, 10, 0)');
+  fall.addColorStop(0.55, 'rgba(5, 3, 10, 0.55)');
+  fall.addColorStop(0.82, 'rgba(5, 3, 10, 0.9)');
+  fall.addColorStop(1, 'rgba(5, 3, 10, 0.97)');
   ctx.fillStyle = fall;
   ctx.globalAlpha = chain ? 1 - chain.progress * 0.85 : 1;
   ctx.fillRect(0, HUD_H, VIEW_W - MAP_PANEL_W - 24, VIEW_H - HUD_H);
@@ -1413,10 +1375,10 @@ export function drawScene(ctx, g) {
   // Danger vignette: the edges of the world pulse red while hunted.
   if (g.danger > 0) {
     const pulse = 0.72 + 0.28 * Math.sin(g.animT * 6.5);
-    const edge = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.54,
-      VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.98);
+    const edge = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.66,
+      VIEW_W / 2, VIEW_H / 2, VIEW_H * 1.02);
     edge.addColorStop(0, 'rgba(190, 30, 45, 0)');
-    edge.addColorStop(1, 'rgba(190, 30, 45, ' + (0.36 * g.danger * pulse).toFixed(3) + ')');
+    edge.addColorStop(1, 'rgba(190, 30, 45, ' + (0.2 * g.danger * pulse).toFixed(3) + ')');
     ctx.fillStyle = edge;
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   }
@@ -1626,21 +1588,45 @@ export function drawCard(ctx, g) {
   const cardIn = chain ? Math.min(1, (ct - cardDelay) / 0.55) : 1;
   // Victory veil stays light: the fully lit maze is the backdrop
   // the card is celebrating, not something to hide.
-  ctx.fillStyle = 'rgba(10, 7, 24, '
-    + ((g.screen === 'victory' ? 0.36 : 0.55) * cardIn).toFixed(3) + ')';
+  ctx.fillStyle = 'rgba(5, 3, 10, '
+    + ((g.screen === 'victory' ? 0.62 : 0.55) * cardIn).toFixed(3) + ')';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   ctx.save();
   ctx.globalAlpha = cardIn;
   ctx.translate(0, (1 - cardIn) * 26);
   const b = g.breakdown || {};
   if (g.screen === 'pause') {
-    panel(ctx, 540, 310);
-    drawLantern(ctx, VIEW_W / 2, VIEW_H / 2 - 96, 56, g.animT, 1, 0);
-    centreText(ctx, 'Paused', VIEW_H / 2 - 8, '700 46px Georgia, serif', '#ffe9a8');
-    centreText(ctx, 'The lantern waits.', VIEW_H / 2 + 38,
-      'italic 21px Georgia, serif', DIM);
-    centreText(ctx, 'P or Enter to keep walking · R twice to restart the run',
-      VIEW_H / 2 + 96, '600 18px system-ui, sans-serif');
+    panel(ctx, 640, 480);
+    drawLantern(ctx, VIEW_W / 2, VIEW_H / 2 - 178, 52, g.animT, 1, 0);
+    centreText(ctx, 'Paused', VIEW_H / 2 - 104, '700 44px Georgia, serif', '#ffe9a8');
+    centreText(ctx, 'The lantern waits.', VIEW_H / 2 - 64,
+      'italic 20px Georgia, serif', DIM);
+    // Legend + controls live here now, not in the side panel.
+    const legend = [
+      ['shard', 'ember shard ×3'], ['key', 'key → locked gate'],
+      ['oil', 'oil: wider light'], ['map', 'scroll: reveal map'],
+      ['firefly', 'firefly +25'], ['wraith', 'wraith — run!'],
+    ];
+    legend.forEach(([kind, text], i) => {
+      const colX = VIEW_W / 2 - 260 + (i % 2) * 280;
+      const rowY = VIEW_H / 2 - 16 + Math.floor(i / 2) * 44;
+      const ix = colX + 22;
+      if (kind === 'shard') drawShardIcon(ctx, ix, rowY, 12, g.animT);
+      if (kind === 'key') drawKeyIcon(ctx, ix, rowY, 26, '#ffd97a');
+      if (kind === 'oil') drawOilIcon(ctx, ix, rowY + 1, 13, g.animT);
+      if (kind === 'map') drawScrollIcon(ctx, ix, rowY, 14, g.animT);
+      if (kind === 'firefly') drawFireflyIcon(ctx, ix, rowY, 15, g.animT, 2.1);
+      if (kind === 'wraith') drawWraithFigure(ctx, ix, rowY + 1, 32, g.animT, true, 0);
+      ctx.font = '600 16px system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(243, 234, 210, 0.9)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, colX + 52, rowY);
+    });
+    centreText(ctx, 'WASD / arrows walk · click a lit tile to path there',
+      VIEW_H / 2 + 132, '600 17px system-ui, sans-serif');
+    centreText(ctx, 'P or Enter to keep walking · M mute · R twice restarts',
+      VIEW_H / 2 + 164, '600 17px system-ui, sans-serif', DIM);
     ctx.restore();
     return;
   }
@@ -1665,12 +1651,9 @@ export function drawCard(ctx, g) {
     return;
   }
   if (g.screen === 'victory') {
-    // Embers celebrate around the card and over its title — never
-    // across the score table, which must stay clean to read.
-    driftingEmbers(ctx, g.animT, 36, { x: 40, y: 30, w: VIEW_W - 80, h: VIEW_H - 60 }, 202);
+    // No particles over the card or its title: the tally reads
+    // clean against the dark, chain-lit maze behind the veil.
     panel(ctx, 680, 530);
-    driftingEmbers(ctx, g.animT, 12,
-      { x: VIEW_W / 2 - 300, y: VIEW_H / 2 - 258, w: 600, h: 64 }, 203);
     // Medallion lanterns flank the title with clear air between:
     // smaller, further out, and the title a step down in size, so
     // no glass ever collides with a letter.

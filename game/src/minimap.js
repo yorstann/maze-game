@@ -5,13 +5,12 @@
 // naming every icon, fireflies included. A glance tells you what to
 // do next, where you are, and what everything means.
 
-import { DIRS, HUD_H, MAP_PANEL_W, SHARDS_PER_FLOOR, VIEW_H, VIEW_W } from './config.js';
+import {
+  DIRS, FLOORS, HUD_H, MAP_PANEL_W, SHARDS_PER_FLOOR, VIEW_H, VIEW_W,
+} from './config.js';
 import { hasWall } from './maze.js';
 import { cellKey } from './pathfind.js';
-import {
-  drawFireflyIcon, drawKeyIcon, drawOilIcon, drawScrollIcon, drawShardIcon,
-  drawWraithFigure,
-} from './render.js';
+import { drawKeyIcon, drawShardIcon } from './render.js';
 
 const INK = '#f3ead2';
 const DIM = 'rgba(243, 234, 210, 0.72)';
@@ -165,15 +164,15 @@ function drawGoal(ctx, g, box, top) {
       ctx.closePath();
       ctx.fill();
     }
-    stepIcon(ctx, g, step.id, box.x + 52, cy, step.state);
+    stepIcon(ctx, g, step.id, box.x + 44, cy, step.state);
     ctx.font = step.state === 'active'
-      ? '700 17px system-ui, sans-serif' : '600 16px system-ui, sans-serif';
+      ? '700 15px system-ui, sans-serif' : '600 14.5px system-ui, sans-serif';
     ctx.fillStyle = step.state === 'active' ? '#ffe9a8'
       : step.state === 'done' ? DIM : 'rgba(243, 234, 210, 0.5)';
-    ctx.fillText(step.label, box.x + 82, cy);
+    ctx.fillText(step.label, box.x + 70, cy);
     if (step.state === 'done') {
       // A ticked circle: finished, no need to think about it again.
-      const tx = box.x + box.w - 28;
+      const tx = box.x + box.w - 20;
       ctx.strokeStyle = '#a7f3c9';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
@@ -197,7 +196,7 @@ function drawMapGrid(ctx, g, box, top) {
   const { floor, explored, player } = g;
   const pal = floor.spec.palette;
   const gridW = box.w - 28;
-  const cell = Math.min(gridW / floor.cols, 196 / floor.rows);
+  const cell = Math.min(gridW / floor.cols, 300 / floor.rows);
   const ox = box.x + (box.w - cell * floor.cols) / 2;
   const oy = top;
   const seen = (x, y) => explored.has(cellKey(x, y));
@@ -353,7 +352,7 @@ export function drawSidePanel(ctx, g) {
   ctx.fillText('MAP', box.x + 16, y);
   ctx.font = '600 12.5px system-ui, sans-serif';
   ctx.fillStyle = DIM;
-  ctx.fillText('dark = unexplored', box.x + 60, y + 1);
+  ctx.fillText('unexplored', box.x + 60, y + 1);
   const total = g.floor.cols * g.floor.rows;
   const pct = Math.round((g.explored.size / total) * 100);
   ctx.textAlign = 'right';
@@ -375,33 +374,47 @@ export function drawSidePanel(ctx, g) {
   ctx.fillStyle = DIM;
   ctx.fillText(g.explored.size + ' / ' + total + ' cells lit', box.x + 16, barY + 18);
 
-  // 3) The legend, compact: two columns, every icon named —
-  // fireflies too, they are points, not decoration.
-  y = barY + 38;
+  // The way down: five floors, the lit ones behind you, yours
+  // glowing — depth you can see without opening anything.
+  y = barY + 40;
   divider(ctx, box, y);
-  const legend = [
-    ['shard', 'shard ×3'], ['key', 'key → gate'],
-    ['oil', 'oil: +light'], ['map', 'scroll: map'],
-    ['firefly', 'firefly +25'], ['wraith', 'wraith: run!'],
-  ];
-  legend.forEach(([kind, text], i) => {
-    const colX = box.x + 14 + (i % 2) * ((box.w - 28) / 2);
-    const rowY = y + 26 + Math.floor(i / 2) * 36;
-    const ix = colX + 16;
-    if (kind === 'shard') drawShardIcon(ctx, ix, rowY, 10, g.animT);
-    if (kind === 'key') drawKeyIcon(ctx, ix, rowY, 22, '#ffd97a');
-    if (kind === 'oil') drawOilIcon(ctx, ix, rowY + 1, 11, g.animT);
-    if (kind === 'map') drawScrollIcon(ctx, ix, rowY, 12, g.animT);
-    if (kind === 'firefly') drawFireflyIcon(ctx, ix, rowY, 13, g.animT, 2.1);
-    if (kind === 'wraith') drawWraithFigure(ctx, ix, rowY + 1, 27, g.animT, true, 0);
-    ctx.font = '600 14px system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(243, 234, 210, 0.88)';
-    ctx.textAlign = 'left';
-    ctx.fillText(text, colX + 38, rowY);
+  y += 26;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = INK;
+  ctx.font = '700 15px Georgia, serif';
+  ctx.fillText('THE WAY DOWN', box.x + 16, y);
+  FLOORS.forEach((spec, i) => {
+    const rowY = y + 27 + i * 25;
+    const here = i === g.floorIndex;
+    const done = i < g.floorIndex || g.screen === 'victory';
+    ctx.fillStyle = here ? '#ffe9a8' : done ? GOLD : 'rgba(245, 197, 96, 0.25)';
+    ctx.beginPath();
+    const cx = box.x + 24;
+    ctx.moveTo(cx, rowY - 6);
+    ctx.lineTo(cx + 6, rowY);
+    ctx.lineTo(cx, rowY + 6);
+    ctx.lineTo(cx - 6, rowY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = here ? '700 14.5px system-ui, sans-serif'
+      : '600 14px system-ui, sans-serif';
+    ctx.fillStyle = here ? '#ffe9a8' : done ? DIM : 'rgba(243, 234, 210, 0.45)';
+    ctx.fillText((i + 1) + ' · ' + spec.name, box.x + 42, rowY);
+    if (here) {
+      ctx.textAlign = 'right';
+      ctx.font = '700 12px system-ui, sans-serif';
+      ctx.fillStyle = GOLD;
+      ctx.fillText('YOU', box.x + box.w - 16, rowY);
+      ctx.textAlign = 'left';
+    }
   });
 
-  ctx.font = '600 13.5px system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(243, 234, 210, 0.85)';
-  ctx.fillText('WASD walk · click a lit tile · P pause', box.x + 16, box.y + box.h - 16);
+  // Legend + controls live on the pause screen now: the panel is
+  // goal + map only, so the maze keeps the width. One quiet hint
+  // at the panel foot, well inside the frame.
+  ctx.font = '600 12.5px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(243, 234, 210, 0.6)';
+  ctx.textAlign = 'center';
+  ctx.fillText('P pause · legend & controls', box.x + box.w / 2, box.y + box.h - 18);
   ctx.restore();
 }

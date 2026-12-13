@@ -5,7 +5,7 @@
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
 export const HUD_H = 58;          // top bar: floor, shards, hearts, timers
-export const MAP_PANEL_W = 264;   // right-hand panel that holds the minimap
+export const MAP_PANEL_W = 216;   // right panel: goal + minimap only (legend lives on pause)
 
 // One row per floor. The maze grows, the lantern light shrinks, and the
 // wraiths multiply and quicken: harder for a reason you can point at.
